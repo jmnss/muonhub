@@ -1,6 +1,6 @@
 # 0093 — QuarkNet CRMD 6000 on the agent: acquisition, local storage, and calibration assistant
 
-- **Status:** draft
+- **Status:** approved (2026-11-18, by the LEOPARD contributor in the fork; pending the maintainer)
 - **Milestone:** fork work by a LEOPARD lab contributor, proposed to the maintainer when it is
   validated; its milestone placement (likely M4 Open platform, or a dedicated device-integration
   milestone) is the maintainer's decision. Branch `feat/quarknet-daq`, built on
@@ -211,6 +211,24 @@ command the assistant sends appears in a visible log, so users can learn what is
 - A previous calibration can be opened, compared with a new run, and applied (applying it sends
   the thresholds and starts a new session, per FR1).
 
+### FR4b — Command console (requested by the contributor)
+
+For the first steps, and for commands the assistant does not cover (e.g. `ST` with non-default
+values, a specific `TL`), a free-form console sends any text command to the DAQ through the
+`QuarkNetController` queue and shows the responses.
+
+- **Where:** always in the CLI (`muonhub-agent quarknet console`, through the agent's local control
+  channel, so the daemon keeps sole ownership of the port). In the local panel it appears **only
+  when `maintenanceMode: true` is set in the agent's configuration** (default `false`).
+- **Recorded:** every console command goes into the raw layer as outgoing, with origin `manual`,
+  and into the event log.
+- **Provenance stays honest:** a command that changes the board's configuration (`TL`, `WC`, `WT`,
+  `ST`, `RB`, `RE`, `SA`, and any command the agent does not recognise as a pure query) ends the
+  current session and starts a new one, whose configuration is read back from the board. Known
+  queries (`DG`, `DS`, `DC`, `DT`, `BA`, `TH`, `TI`, `H1`, `H2`, `V1`, `V2`) do not.
+- **Input checks:** one line at a time, printable ASCII only, bounded length, and no CR/LF
+  injection inside a line.
+
 ### FR5 — Virtual QuarkNet board (`packages/simulator`)
 
 A `LineSource` with `write()` that answers the FR1 commands with the formats captured in FR0,
@@ -238,8 +256,9 @@ to the cloud spec. No geometry default is invented: area and thickness are enter
 - **Free-tier budget (ADR-005):** none in this spec. Nothing new goes to Firebase.
 - **Security (ADR-009):** no Firebase rules change. The panel's calibration routes use the
   existing token and form protection, validate every field, and only send commands from a fixed
-  allow-list with validated arguments. The panel never offers free-form serial input to the
-  browser *(Adjutant's call; a raw console, if ever wanted, needs its own review)*.
+  allow-list with validated arguments. Free-form input exists only in the FR4b console: always in
+  the CLI, and in the panel only in maintenance mode, which is off by default. Both paths go
+  through the `security-reviewer`.
 
 ## Data integrity (ADR-006)
 
@@ -292,6 +311,6 @@ to the cloud spec. No geometry default is invented: area and thickness are enter
 - [ ] T3 Decoder: classifier, assembly, clock, responses (FR2).
 - [ ] T4 Local tables, minute records, export (FR3). Device type (FR6).
 - [ ] T5 Physics: accidentals and the expectation model, with physicist review.
-- [ ] T6 Calibration assistant, panel and CLI (FR4).
+- [ ] T6 Calibration assistant, panel and CLI (FR4), and the command console (FR4b).
 - [ ] T7 Reviews, docs (`SERIAL-FORMATS.md`, user manual page, changelog fragment), validation at
       LEOPARD.
