@@ -23,6 +23,30 @@ A virtual board in `packages/simulator` makes everything testable without hardwa
 **Spec:** [`specs/0093-quarknet-crmd-daq/spec.md`](../../../specs/0093-quarknet-crmd-daq/spec.md)
 (approved in the fork 2026-11-18). Read it first; this plan argues from it.
 
+## How it is executed (contributor's decision, 2026-11-18)
+
+- **Trigger:** when the contributor says "ejecuta el plan" / "execute the plan", start at the first
+  unchecked task below. Tick each step's box in this file as it is done, and commit the tick with
+  the task's commit.
+- **Method:** superpowers:subagent-driven-development. **Implementer subagents run on Sonnet**
+  (`model: "sonnet"`), one fresh subagent per task, given this plan, the spec, and the task's
+  Interfaces block.
+- **Reviews are not per task.** A thorough review runs **on Opus** (`model: "opus"`) only at
+  important or critical points:
+  - after Task 3 (decoder, clock and GPS time: everything downstream depends on it);
+  - after Task 8 (agent runtime: sessions, reconnects, raw layer);
+  - after Task 9 step 3 (physicist on the foundation amendment);
+  - after Task 11 (security-reviewer on the panel, console and control socket);
+  - at Task 12 (whole-branch review).
+
+  The Adjutant may add a review when a task turns out riskier than planned, and says so in the
+  chat.
+- **Hardware steps** (Task 1 step 6, Task 12 step 4) need the contributor and the board. The
+  Adjutant prepares them and stops. Tasks 2–11 do not wait for the capture: they use the
+  provisional grammars, and the capture is folded in when it lands.
+- **Environment:** Node 24 via nvm (`. ~/.nvm/nvm.sh && nvm use 24`) in every shell that runs
+  pnpm.
+
 ## In plain words (for the maintainer)
 
 | # | Step | What it delivers |
