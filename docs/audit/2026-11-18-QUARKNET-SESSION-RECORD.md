@@ -40,4 +40,4 @@ contributor's fork. The maintainer approves it as a whole when it is presented.
 
 ## Next
 
-Contributor says "ejecuta el plan" → start at Task 0/1 of the plan.
+Task 0 steps 1–2 done (Node 24.22.3, pnpm 11.28.4, dependencies installed). Step 3 (baseline checks) was stopped by the system for low memory and is still pending. Contributor says "ejecuta el plan" → rerun Task 0 step 3 (one command at a time if memory is tight), then Task 1.

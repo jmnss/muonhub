@@ -107,8 +107,8 @@ A virtual board in `packages/simulator` makes everything testable without hardwa
 
 ### Task 0: Environment
 
-- [ ] **Step 1:** `nvm install 24 && nvm use 24 && corepack enable`. Expected: `node -v` → `v24.x`.
-- [ ] **Step 2:** `pnpm install` at the repo root. Expected: exit 0.
+- [x] **Step 1:** `nvm install 24 && nvm use 24 && corepack enable`. Expected: `node -v` → `v24.x`.
+- [x] **Step 2:** `pnpm install` at the repo root. Expected: exit 0.
 - [ ] **Step 3:** `pnpm typecheck && pnpm lint && pnpm build && pnpm test`. Expected: all green
       (baseline; record the test counts in the task log). If anything is red before our changes,
       stop and report it. Do not fix the maintainer's code here.
