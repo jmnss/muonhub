@@ -76,6 +76,11 @@ plan: `specs/0093-quarknet-crmd-daq/spec.md`, `docs/product/plans/0093-quarknet-
   primary, host time the cross-check; the host time is used only past the 171.8 s wrap or without
   a valid S5.
 - **Consistency verdict** (O1, O2 of THEORETICAL-FOUNDATION §7.1), and plan Task 9 steps 4-5.
+- **Board-silence limit (physicist, pre-existing):** the board counts as silent only after
+  max(90 s, 1.5 × the ST interval), so with `ST 3 5` a stall of up to about 7 minutes is stored
+  as zero-count minutes (ADR-006: missing is not zero). Proposed: a limit from the trigger rate,
+  max(5 s, 13.8 / R) with 13.8 = -ln(10^-6), and a check of each ST report's S4 against the
+  minutes it covers.
 - **24 h validation** at LEOPARD on a lab PC, with one USB replug and one restart.
 - **≥ 60 min capture** with `ST` reports (CA0).
 - Whole-branch checks and reviews (plan Task 12 steps 2-3).

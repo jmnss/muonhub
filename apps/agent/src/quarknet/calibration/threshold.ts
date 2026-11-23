@@ -22,7 +22,7 @@
  * on a log plot.
  *
  * ## Efficiency check
- * The coincidence rate is not used to find the kink, but a threshold set too high loses real muons.
+ * The coincidence rate is not used to find the kink, but a threshold set too high loses real coincidences (muon-like).
  * If the coincidence rate at the suggested threshold is lower than the mean of the lower-threshold
  * points by more than 2 sigma (combined), a warning says so; the suggestion is still returned.
  */
@@ -149,7 +149,7 @@ export function suggestThreshold(
     const drop = mean - at.ratePerMin;
     if (drop > COINC_SIGMAS * Math.hypot(at.sigmaPerMin, sigmaMean)) {
       warnings.push(
-        `The coincidence rate at ${fmt(at.x)} mV (${fmt(at.ratePerMin)} per minute) is below the mean of the lower thresholds (${fmt(mean)} per minute) by more than ${String(COINC_SIGMAS)} sigma: a threshold this high may be losing real muons (efficiency loss).`,
+        `The coincidence rate at ${fmt(at.x)} mV (${fmt(at.ratePerMin)} per minute) is below the mean of the lower thresholds (${fmt(mean)} per minute) by more than ${String(COINC_SIGMAS)} sigma: a threshold this high may be losing real coincidences (muon-like; efficiency loss).`,
       );
     }
   }

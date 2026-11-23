@@ -567,8 +567,14 @@ expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
       §6 stays open for the 60-minute capture.
 - [ ] **Step 2:** `pnpm typecheck && pnpm lint && pnpm build && pnpm test && pnpm format:check`.
       Expected: all green (CA7).
-- [ ] **Step 3:** whole-branch reviews: `code-reviewer`, `silent-failure-hunter`, `physicist`,
+- [x] **Step 3:** whole-branch reviews: `code-reviewer`, `silent-failure-hunter`, `physicist`,
       `docs-auditor`. Apply the verified findings.
+      _Log 2026-11-23:_ all four ran on `1161e11~1..HEAD`. Applied: the plateau must prove it is
+      flat (physicist F1-F3; d64cf4e); periodic displays around a point, a failed switch into
+      calibration, and RB live time (8c07996); the CPLD clock at low trigger rates, the gate-based
+      continuation window, the panel calibrations error and the CLI config error (0644881); the
+      docs-auditor findings (d64cf4e). Open: the board-silence limit (below). Step 2 is re-run
+      after the contributor's HV measurements, when `dist` may be rebuilt.
 - [ ] **Step 4 (contributor, LEOPARD):** a real calibration of Ch0 and Ch1 with the assistant
       (keep the plots and the verdict); then the agent on a lab Linux PC or Raspberry Pi as a
       systemd service for ≥ 24 h, including one USB unplug/replug and one `systemctl restart`.
