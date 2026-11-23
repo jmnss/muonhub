@@ -9,6 +9,7 @@ import { V5Bridge } from "./bridge-v5/bridge.js";
 import type { AgentConfig } from "./config.js";
 import { RawMirror } from "./mirror/mirror.js";
 import { ControlServer } from "./panel/control.js";
+import type { QuarkNetPanel } from "./panel/quarknet.js";
 import { PanelServer } from "./panel/server.js";
 import type { SetupApi } from "./panel/setup.js";
 import type { QnOps } from "./quarknet/ops.js";
@@ -45,6 +46,8 @@ export interface DaemonOptions {
   controlSocket?: string | null;
   /** The QuarkNet operations of the CLI, served on the control socket (QuarkNet daemons only). */
   quarknet?: QnOps;
+  /** The QuarkNet pages of the local panel (QuarkNet daemons only). */
+  quarknetPanel?: QuarkNetPanel;
   /** Listening descriptor passed by systemd socket activation, if any. */
   panelFd?: number | null;
   panelFailDelayMs?: number;
@@ -93,6 +96,7 @@ export class Daemon {
           status: () => agent.panelStatus(),
           outbox: agent.outbox(),
           setup: o.setup,
+          ...(o.quarknetPanel === undefined ? {} : { quarknet: o.quarknetPanel }),
           ...(o.panelFd === undefined ? {} : { listenFd: o.panelFd }),
           ...(o.panelFailDelayMs === undefined ? {} : { failDelayMs: o.panelFailDelayMs }),
           ...(o.retryMs === undefined ? {} : { retryMs: o.retryMs }),

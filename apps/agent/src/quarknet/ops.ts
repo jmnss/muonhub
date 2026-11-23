@@ -83,6 +83,8 @@ export interface HvStartRequest {
   channel: number;
   referenceChannel: number;
   seconds: number;
+  /** Set every threshold to this many mV when the session opens (the manual's 300 mV default). */
+  setAllThresholdsMv?: number;
 }
 
 export interface HvView {
@@ -135,6 +137,11 @@ export interface QnOps {
   abort(): Promise<boolean>;
 }
 
+/** What the local panel needs: the CLI operations plus the explicit `SA 1` (never part of the control socket). */
+export interface QnPanelOps extends QnOps {
+  saveToBoard(): Promise<{ commands: string[] }>;
+}
+
 export const MAX_SCALER_SECONDS = 3600;
 const CLI_AUTHOR_UID = "localoperator";
 
@@ -156,7 +163,7 @@ function translate(e: unknown): QnOpsError {
   return new QnOpsError(502, msg);
 }
 
-export class QuarkNetOps implements QnOps {
+export class QuarkNetOps implements QnPanelOps {
   private job: { name: string; abort: AbortController } | null = null;
   private hv: {
     session: HvPlateauSession;
@@ -249,6 +256,7 @@ export class QuarkNetOps implements QnOps {
         referenceChannel,
         seconds: o.seconds,
         now: this.now,
+        ...(o.setAllThresholdsMv === undefined ? {} : { allThresholdsMv: o.setAllThresholdsMv }),
       });
       this.hv = { session, discarded: [] };
       // The calibration session opens with the first typed point (the human sets the voltage first).
@@ -385,6 +393,37 @@ export class QuarkNetOps implements QnOps {
           ? `calibration version ${String(version)} applied`
           : null,
     };
+  }
+
+  /**
+   * `SA 1`: stores the board's current settings in its own memory. Only when nothing is running
+   * (a calibration job or an open HV session would save its temporary settings), and only ever on
+   * an explicit request: nothing else in the agent sends it.
+   */
+  async saveToBoard(): Promise<{ commands: string[] }> {
+    if (this.job !== null) throw new QnOpsError(409, `a ${this.job.name} is running`);
+    if (this.hv !== null) {
+      throw new QnOpsError(409, "an HV plateau session is open: finish or stop it first");
+    }
+    const session = this.agent.status().session;
+    if (session === null)
+      throw new QnOpsError(409, "no session is running: the board is not configured");
+    if (session.purpose !== "science") {
+      throw new QnOpsError(
+        409,
+        "the board is in a calibration session: its settings are temporary",
+      );
+    }
+    const commands: string[] = [];
+    const off = this.agent.onCommand((t) => commands.push(t));
+    try {
+      await this.agent.controller.send("SA 1", "manual");
+      return { commands };
+    } catch (e) {
+      throw translate(e);
+    } finally {
+      off();
+    }
   }
 
   async abort(): Promise<boolean> {

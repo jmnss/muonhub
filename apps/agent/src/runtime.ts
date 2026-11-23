@@ -33,6 +33,7 @@ import {
 } from "./store/sqlite.js";
 import { QuarkNetAgent } from "./quarknet/agent.js";
 import { QUARKNET_6000 } from "./quarknet/device-type.js";
+import { QuarkNetPanel } from "./panel/quarknet.js";
 import { QuarkNetOps } from "./quarknet/ops.js";
 import { QuarkNetStore } from "./quarknet/store.js";
 import { createVirtualQuarkNet } from "@muonhub/simulator";
@@ -216,12 +217,18 @@ export async function createQuarkNetAgent(
 
 async function buildQuarkNetDaemon(config: AgentConfig, reporter: Reporter): Promise<Daemon> {
   const { agent } = await createQuarkNetAgent(config, reporter);
+  const ops = new QuarkNetOps(agent);
   return new Daemon({
     agent,
     config,
     panelToken: loadOrCreatePanelToken(stateFile(config, "panel-token")),
     setup: null,
     panelFd: adoptListenFd(),
-    quarknet: new QuarkNetOps(agent),
+    quarknet: ops,
+    quarknetPanel: new QuarkNetPanel({
+      ops,
+      onCommand: (fn) => agent.onCommand((t) => fn(t)),
+      maintenanceMode: () => agent.maintenanceMode,
+    }),
   });
 }

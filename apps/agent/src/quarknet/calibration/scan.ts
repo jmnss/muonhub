@@ -495,6 +495,12 @@ export interface HvSessionOptions extends TimeOptions {
   seconds?: number;
   /** Points of an earlier run, to resume it. */
   points?: readonly PlateauPoint[];
+  /**
+   * Sets every channel's threshold to this value (mV) when the calibration session opens: the
+   * manual's advice before an HV plateau is 300 mV on all channels. The board's own configuration
+   * comes back when the session stops.
+   */
+  allThresholdsMv?: number;
 }
 
 export type HvMeasureResult = { ok: true; point: PlateauPoint } | { ok: false; reason: string };
@@ -533,6 +539,10 @@ export function createHvPlateauSession(
   }
   const seconds = o.seconds ?? DEFAULT_HV_SECONDS;
   if (!(seconds > 0)) throw new RangeError("seconds must be a positive number");
+  const all = o.allThresholdsMv;
+  if (all !== undefined && (!Number.isInteger(all) || all < 0 || all > 4095)) {
+    throw new RangeError("the common threshold must be an integer within 0..4095 mV");
+  }
   const points: PlateauPoint[] = [...(o.points ?? [])];
   let saved: Saved | null = null;
   let state: "idle" | "active" | "stopped" = "idle";
@@ -543,7 +553,11 @@ export function createHvPlateauSession(
     if (saved === null || cur?.purpose !== "calibration") saved = currentSession(agent);
     const channels = [...new Set([o.channel, o.referenceChannel])].sort((a, b) => a - b);
     await agent.reconfigure(
-      calibrationConfig(saved.config, { activeChannels: channels, fold: 2 }),
+      calibrationConfig(saved.config, {
+        activeChannels: channels,
+        fold: 2,
+        ...(all === undefined ? {} : { thresholdsMv: { "0": all, "1": all, "2": all, "3": all } }),
+      }),
       "calibration",
     );
     state = "active";

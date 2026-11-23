@@ -539,6 +539,10 @@ expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
       `panel/control-quarknet.test.ts`, `quarknet/cli/*.test.ts`). **The panel pages are 11b**: the
       CSRF 403, the `maintenanceMode` 404 for `/quarknet/console`, the threshold form 400 and the
       SVG plot items of Step 1 are still open and Step 5 (security review) waits for them.
+      **11b (panel, done 2026-11-23):** `panel/quarknet.ts` and `panel/quarknet.test.ts` (25 tests):
+      CSRF 403 on every POST, console 404 unless `maintenanceMode`, CR/LF 400, threshold
+      `toMv < fromMv` 400, HV voltage re-render, one SVG marker per point, `SA 1` only after the
+      explicit confirm, escaping, apply starts a new session.
 - [ ] **Step 5:** dispatch `security-reviewer` on the panel routes and the control-socket
       change. Apply the verified findings. Commit `feat(agent): QuarkNet calibration assistant,
       console and CLI`.

@@ -20,6 +20,10 @@ table{border-collapse:collapse;width:100%} td,th{padding:4px 8px;border-bottom:1
 input,select,button{font:inherit;padding:6px 8px;margin:2px 0;background:#141b34;color:#e6e9f2;border:1px solid #33427a;border-radius:6px}
 button{cursor:pointer;background:#27407f} label{display:block;margin-top:8px} nav a{color:#9fb0d9;margin-right:12px}
 code{background:#141b34;padding:1px 4px;border-radius:4px}
+pre{background:#0f1428;border:1px solid #243055;border-radius:6px;padding:8px;overflow-x:auto;white-space:pre-wrap;font:13px/1.4 ui-monospace,monospace}
+pre.log{max-height:260px;overflow-y:auto}
+svg.plot{width:100%;height:auto;background:#0f1428;border:1px solid #243055;border-radius:6px}
+.sub a{color:#4cc9f0;margin-right:12px} .muted{color:#9aa4b2} button.danger{background:#7a2a2a}
 `;
 
 export function page(title: string, body: string, refresh = false): string {
@@ -166,5 +170,5 @@ export function quarknetBody(q: QnStatus): string {
       `<span class="${cls(q.duplicateMinutes > 0)}">${esc(q.duplicateMinutes)}</span>`,
     ],
   ];
-  return `<h2>QuarkNet</h2><table>${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join("")}</table>`;
+  return `<h2>QuarkNet</h2><p><a href="/quarknet">Calibration assistant and details</a></p><table>${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join("")}</table>`;
 }

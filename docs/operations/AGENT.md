@@ -130,6 +130,27 @@ are flagged as manual). Calibration runs are their own session (purpose `calibra
 previous configuration is restored at the end. A point discarded by a board reset or another
 command is shown as discarded and never plotted.
 
+### QuarkNet pages of the local panel
+
+With a QuarkNet device the panel (same token, session cookie, Origin check and per-session CSRF
+token as the setup forms; every POST needs all of them) adds, under **QuarkNet** (`/quarknet`):
+
+| Page | What it does |
+|---|---|
+| `/quarknet` | status: session and purpose, configuration, clock, GPS, last scaler interval with rates ± sqrt(N)/T, last error, gaps/late/orphans, last calibration, and the separate "Save to board" button |
+| `/quarknet/scalers` | one `RB`...`DS` point: counts in hex and decimal, rate ± sigma, expected accidentals |
+| `/quarknet/calibrate/threshold` | threshold scan form (channel, from, to, step, seconds), live progress, plot with error bars |
+| `/quarknet/calibrate/hv` | HV plateau: manual's procedure, optional "set all thresholds to 300 mV first" (checked by default), voltage input (`0.85`, `0,85`, `850 mV`), live plots of coincidences and singles, suggestion with reason, accept / override / discard / undo |
+| `/quarknet/calibrations` | stored versions, compare two side by side (`?a=1&b=2`), apply (thresholds, new session; HV is shown as a reminder only) |
+| `/quarknet/console` | **404 unless `maintenanceMode` is true.** One printable-ASCII line (at most 64 characters, no CR/LF); the command and the reply are shown |
+| `/quarknet/progress.json` | state of the running job (the pages refresh themselves every 5 s while it runs) |
+
+Every calibration page shows the command log (`> CMD`, newest last) of what was written to the
+board. Only fixed actions with validated fields are accepted; free text reaches the board only
+through the maintenance-mode console. `SA 1` (store the settings in the board's memory) is sent only
+by "Save to board", after a confirmation page, and only when no calibration session is open; no
+calibration action sends it.
+
 ## First-time setup (sign in, station, device, stream)
 
 ```bash

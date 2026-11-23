@@ -12,6 +12,7 @@ import type { Reporter } from "../reporter.js";
 import type { AgentStatus } from "../status.js";
 import type { OutboxItem } from "../store/types.js";
 import { esc, page, statusBody } from "./html.js";
+import type { PanelReply, QuarkNetPanel } from "./quarknet.js";
 import type { SetupApi } from "./setup.js";
 
 const MAX_BODY = 16 * 1024;
@@ -30,6 +31,8 @@ export interface PanelDeps {
   status: () => AgentStatus;
   outbox: { parked(): OutboxItem[]; retryAll(): number };
   setup: SetupApi | null;
+  /** The QuarkNet pages; mounted only when a QuarkNet agent runs. */
+  quarknet?: QuarkNetPanel;
   retryMs?: number;
   now?: () => number;
 }
@@ -229,6 +232,10 @@ export class PanelServer {
         this.send(res, 403, "text/plain", "Forbidden: missing or wrong CSRF token");
         return;
       }
+      if (this.d.quarknet?.handles(url.pathname) === true) {
+        this.sendReply(res, await this.d.quarknet.post(url.pathname, form, session.s.csrf));
+        return;
+      }
       await this.post(url.pathname, form, session.s, res);
       return;
     }
@@ -236,7 +243,17 @@ export class PanelServer {
       this.send(res, 405, "text/plain", "Method not allowed");
       return;
     }
-    await this.get(url.pathname, session.s, res);
+    await this.get(url.pathname, session.s, res, url.searchParams);
+  }
+
+  private sendReply(res: ServerResponse, r: PanelReply): void {
+    this.send(
+      res,
+      r.status,
+      r.type,
+      r.body,
+      r.location === undefined ? {} : { location: r.location },
+    );
   }
 
   private async exchange(url: URL, res: ServerResponse): Promise<void> {
@@ -260,7 +277,16 @@ export class PanelServer {
     res.end();
   }
 
-  private async get(path: string, s: Session, res: ServerResponse): Promise<void> {
+  private async get(
+    path: string,
+    s: Session,
+    res: ServerResponse,
+    query: URLSearchParams,
+  ): Promise<void> {
+    if (this.d.quarknet?.handles(path) === true) {
+      this.sendReply(res, await this.d.quarknet.get(path, query, s.csrf));
+      return;
+    }
     if (path === "/") {
       this.send(res, 200, "text/html", page("Status", statusBody(this.d.status()), true));
     } else if (path === "/status.json") {
