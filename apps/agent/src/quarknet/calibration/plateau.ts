@@ -17,6 +17,15 @@
  * least 10 counts in total, so an empty or starved curve is never a plateau. A rate is never
  * given a sigma below one count per point (an N = 0 point is not "exact").
  *
+ * A run is not a plateau when any point measured after it lies above the run's mean by more than
+ * 3 sigma (that point's and the mean's, in quadrature) and more than 5 % of the mean: the rate
+ * is still rising, so the flat stretch was a fluctuation on the slope (seen on the lab board,
+ * 2026-11-23). Nor is a run whose weighted straight-line fit has a slope above 2 sigma that
+ * changes the rate by more than 2 % across the run: the running-mean band alone lets a steady
+ * climb of about 1.5 % per point through. A plateau is `confirmed` when a point measured above
+ * it shows that the rate stays flat, or when it spans at least 0.1 V (the manual's step); a
+ * shorter run that reaches the highest measured point could still be a stretch of the slope.
+ *
  * ## Noise region
  * Beyond the plateau start, the first point whose singles rate has risen by more than 20 %
  * (relative to the start point) faster than the coincidence rate, and by more than 3 sigma of
@@ -69,6 +78,11 @@ export interface OperatingPoint {
   noiseFromX: number | null;
   /** Half of the spacing to the next point (the resolution of the choice). */
   uncertainty: number;
+  /**
+   * False when the plateau is narrower than 0.1 V and reaches the highest measured point, so
+   * nothing shows that the rate stays flat above it.
+   */
+  confirmed: boolean;
 }
 
 const MIN_RUN = 3;
@@ -77,6 +91,11 @@ const MIN_COUNTS = 10;
 const MIN_TOLERANCE = 0.02;
 /** Width of the band, in sigmas, around the running mean. */
 const BAND_SIGMAS = 2;
+/** A later point above the run mean by more than this many sigmas and this fraction rejects it. */
+const RISE_SIGMAS = 3;
+const RISE_REL = 0.05;
+/** A plateau narrower than this (in x units, V) that reaches the last point is not confirmed. */
+const MIN_CONFIRMED_WIDTH = 0.1;
 const NOISE_REL = 0.2;
 const NOISE_SIGMA = 3;
 
@@ -140,9 +159,45 @@ export function suggestOperatingPoint(
     const mean = run.reduce((a, q) => a + q.rate, 0) / n;
     const counts = run.reduce((a, q) => a + q.counts, 0);
     if (!(mean > 0) || counts < MIN_COUNTS) continue;
+    const sigmaMean = Math.sqrt(run.reduce((a, q) => a + q.sigma ** 2, 0)) / n;
+    const risesAfter = s
+      .slice(end + 1)
+      .some(
+        (q) =>
+          q.rate - mean > RISE_SIGMAS * Math.hypot(q.sigma, sigmaMean) &&
+          q.rate - mean > RISE_REL * mean,
+      );
+    if (risesAfter || slopes(run, mean)) continue;
     return describe(sorted, s, i, end, mean, options, unit);
   }
   return null;
+}
+
+/** True when a weighted line fit through the run has a significant, non-negligible slope. */
+function slopes(run: readonly Sample[], mean: number): boolean {
+  let sw = 0;
+  let swx = 0;
+  let swy = 0;
+  for (const q of run) {
+    const w = 1 / q.sigma ** 2;
+    sw += w;
+    swx += w * q.x;
+    swy += w * q.rate;
+  }
+  const xm = swx / sw;
+  const ym = swy / sw;
+  let sxx = 0;
+  let sxy = 0;
+  for (const q of run) {
+    const w = 1 / q.sigma ** 2;
+    sxx += w * (q.x - xm) ** 2;
+    sxy += w * (q.x - xm) * (q.rate - ym);
+  }
+  if (!(sxx > 0)) return false;
+  const b = sxy / sxx;
+  const sigmaB = 1 / Math.sqrt(sxx);
+  const width = (run[run.length - 1] as Sample).x - (run[0] as Sample).x;
+  return Math.abs(b) > BAND_SIGMAS * sigmaB && Math.abs(b) * width > MIN_TOLERANCE * mean;
 }
 
 function noiseFrom(sorted: readonly PlateauPoint[], i: number, m: PlateauMetric): number | null {
@@ -189,6 +244,10 @@ function describe(
     noise === null
       ? "."
       : `, and singles rise faster than coincidences from ${fmt(noise)} ${unit} (noise region), so do not go that high.`;
+  const confirmed = end < s.length - 1 || toX - x >= MIN_CONFIRMED_WIDTH - 1e-9;
+  if (!confirmed) {
+    reason += ` No point was measured above ${fmt(toX)} ${unit}: measure at higher values to confirm that the rate stays flat.`;
+  }
   return {
     x,
     reason,
@@ -197,5 +256,6 @@ function describe(
     pointsInPlateau: end - i + 1,
     noiseFromX: noise,
     uncertainty: Math.abs(next - x) / 2,
+    confirmed,
   };
 }

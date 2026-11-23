@@ -31,7 +31,9 @@ export function formatWcCommand(activeChannels: readonly number[], fold: number)
   if (activeChannels.length === 0) throw new RangeError("at least one active channel is required");
   assertInt("fold", fold, 1, 4);
   if (fold > activeChannels.length) {
-    throw new RangeError(`fold ${String(fold)} exceeds ${String(activeChannels.length)} active channels`);
+    throw new RangeError(
+      `fold ${String(fold)} exceeds ${String(activeChannels.length)} active channels`,
+    );
   }
   return `WC 00 ${hex2(mask | ((fold - 1) << 4))}`;
 }
@@ -62,6 +64,7 @@ export function formatTlCommand(channel: 0 | 1 | 2 | 3 | 4, thresholdMv: number)
 
 export type CommandKind = "query" | "config";
 
+// prettier-ignore
 const QUERY_COMMANDS: ReadonlySet<string> = new Set([
   "DG", "DS", "DC", "DT", "BA", "TH", "TI", "H1", "HE", "HB", "HS", "HT", "V1", "V2", "V3", "TL",
 ]);

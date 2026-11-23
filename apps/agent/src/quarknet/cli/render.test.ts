@@ -244,6 +244,7 @@ describe("renderHvInstructions / renderSuggestion / renderCalibrations", () => {
         plateauToX: 1.1,
         pointsInPlateau: 3,
         noiseFromX: null,
+        confirmed: true,
         uncertainty: 0.05,
       },
       "V",

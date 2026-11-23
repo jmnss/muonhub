@@ -284,6 +284,47 @@ describe("suggestOperatingPoint", () => {
     expect(suggestOperatingPoint(zeros, { metric: "coincidences" })).toBeNull();
   });
 
+  // Lab board, 2026-11-23: channel 1 against reference channel 0, 2-minute points. The
+  // coincidence rate rises by about 48 % across the whole scan; a short flat stretch near
+  // 0.73-0.76 V must not be reported as the plateau.
+  const labCh1: [number, number, number][] = [
+    // [V, coincidences, seconds]
+    [0.698, 1199, 117.868],
+    [0.725, 1298, 117.261],
+    [0.735, 1349, 117.61],
+    [0.74, 1353, 117.536],
+    [0.75, 1339, 117.911],
+    [0.759, 1370, 117.994],
+    [0.773, 1443, 117.789],
+    [0.784, 1475, 117.615],
+    [0.797, 1527, 117.564],
+    [0.802, 1584, 118.195],
+    [0.818, 1594, 117.633],
+    [0.83, 1627, 117.793],
+    [0.843, 1698, 117.66],
+    [0.849, 1728, 118.42],
+    [0.873, 1713, 117.808],
+    [0.88, 1780, 118.141],
+  ];
+  const labPoints = labCh1.map(([x, n, sec]) => pt(x, (n * 60) / sec, sec));
+
+  it("does not call a flat stretch a plateau when the rate keeps rising after it (lab Ch1)", () => {
+    const s = suggestOperatingPoint(labPoints, { metric: "coincidences" });
+    expect(s === null || s.x >= 0.84).toBe(true);
+    if (s !== null) {
+      expect(s.confirmed).toBe(false);
+      expect(s.reason).toMatch(/higher/i);
+    }
+  });
+
+  it("a plateau 0.6 V wide is confirmed even though it reaches the last point", () => {
+    const s = suggestOperatingPoint(
+      xs.map((x) => pt(x, sigmoid(x))),
+      { metric: "coincidences" },
+    );
+    expect(s?.confirmed).toBe(true);
+  });
+
   it("flags the noise region where singles rise faster than coincidences", () => {
     const points = xs.map((x) => {
       const p = pt(x, sigmoid(x), 120, 1000);

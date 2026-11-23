@@ -42,6 +42,7 @@ export const TMC_BINS = 32;
 export function decodeEventLine(text: string): EventWords | null {
   const words = text.trim().split(/\s+/);
   if (words.length !== 16) return null;
+  // prettier-ignore
   const [w1, , , , , , , , , w10, w11, w12, w13, w14, w15, w16] = words as [
     string, string, string, string, string, string, string, string, string, string, string,
     string, string, string, string, string,

@@ -197,7 +197,7 @@ export function renderHvInstructions(channel: number, reference: number, seconds
 
 export function renderSuggestion(op: OperatingPoint | null, unit: string): string {
   if (op === null) {
-    return "No plateau found yet (it needs at least three consecutive points with a similar rate).";
+    return "No plateau found yet (it needs at least three consecutive points with a similar rate, with no significant rise across them or after them).";
   }
   const r = (v: number): string => String(Number(v.toPrecision(6)));
   return (

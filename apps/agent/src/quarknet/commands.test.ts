@@ -57,13 +57,27 @@ describe("formatTlCommand", () => {
 });
 
 describe("classifyCommand", () => {
-  it.each(["DG", "DS", "DC", "DT", "BA", "TH", "TI", "H1", "HE", "HB", "HS", "HT", "V1", "V2", "V3", "TL"])(
-    "%s is a query",
-    (c) => {
-      expect(classifyCommand(c)).toBe("query");
-      expect(classifyCommand(`  ${c.toLowerCase()} `)).toBe("query");
-    },
-  );
+  it.each([
+    "DG",
+    "DS",
+    "DC",
+    "DT",
+    "BA",
+    "TH",
+    "TI",
+    "H1",
+    "HE",
+    "HB",
+    "HS",
+    "HT",
+    "V1",
+    "V2",
+    "V3",
+    "TL",
+  ])("%s is a query", (c) => {
+    expect(classifyCommand(c)).toBe("query");
+    expect(classifyCommand(`  ${c.toLowerCase()} `)).toBe("query");
+  });
   it("everything else is config", () => {
     expect(classifyCommand("TL 0 300")).toBe("config");
     expect(classifyCommand("DS 1")).toBe("config");

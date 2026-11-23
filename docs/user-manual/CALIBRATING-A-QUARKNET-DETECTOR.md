@@ -106,8 +106,19 @@ plots. The page can first set all thresholds to 300 mV (checked by default).
 
 How the suggestion is chosen: the plateau starts at the first point that begins a run of at least
 three points whose coincidence rate agrees (within 2 sigma, and at least a 2 % margin) with the
-running mean. The suggestion is that first point. If there is no such run, you get **no suggestion**;
-that is an answer, not an error. Take more points.
+running mean. A run does not count when its points still climb (a straight-line fit with a slope
+above 2 sigma that changes the rate by more than 2 % across the run), or when a point measured
+above it is higher by more than 3 sigma and 5 %. The suggestion is the first point of the first
+run that passes. If there is no such run, you get **no suggestion**; that is an answer, not an
+error. Take more points, at higher voltages if the coincidences are still rising.
+
+If the plateau is narrower than 0.1 V and reaches the highest voltage you measured, the suggestion
+says it is **not confirmed**: measure a few points above it before you trust it.
+
+**Measure the whole range the manual asks for (0.5 to 1.5 V in 0.1 V steps), not only around the
+expected value.** On the lab board on 2026-11-23, a scan of channel 1 from 0.70 to 0.88 V showed a
+short flat stretch near 0.73 V, but the coincidences kept rising by about 48 % across the scan.
+There was no plateau yet.
 
 ### Step 3 (optional). Threshold scan
 
