@@ -50,7 +50,9 @@ export type QnResponse =
       longitude?: number;
     }
   | { type: "text"; command: string; lines: string[] }
-  | { type: "error"; command: string | null; text: string };
+  | { type: "error"; command: string | null; text: string }
+  /** The board's acknowledgement of a setting (`WC 00=13`, `WT 01=00`, `ST Enabled, ...`). */
+  | { type: "ack"; command: string; text: string };
 
 export type QnLine =
   | { kind: "event"; words: EventWords }
@@ -248,6 +250,15 @@ export function classifyLine(text: string, lastCommand: string | null): QnLine {
         command: lastCommand === null ? null : lastCommand.trim(),
         text: trimmed,
       },
+    };
+  }
+  const ack =
+    /^(WC|WT) [0-9A-F]{1,2}=[0-9A-F]{1,2}$/i.exec(trimmed) ??
+    /^(ST) (Enabled|Disabled)\b/i.exec(trimmed);
+  if (ack) {
+    return {
+      kind: "response",
+      response: { type: "ack", command: (ack[1] as string).toUpperCase(), text: trimmed },
     };
   }
   try {

@@ -327,3 +327,17 @@ const EXPECTED_ORPHANS: string[] = [
   "ED608137    0     0    32     0  3976416186 132542.010 111007 A 05 0 +0060",
   "  Timer   ch0   ch1   ch2   ch3  1pps Dec",
 ];
+
+describe("setting acknowledgements (LEOPARD board, 2026-11-23)", () => {
+  it.each([
+    ["WC 00=13", "WC"],
+    ["WC 02=0A", "WC"],
+    ["WC 03=00", "WC"],
+    ["ST Enabled, scalar data plus reset counters", "ST"],
+  ])("%s is an ack, not malformed", (text, command) => {
+    expect(classifyLine(text, null)).toEqual({
+      kind: "response",
+      response: { type: "ack", command, text },
+    });
+  });
+});
