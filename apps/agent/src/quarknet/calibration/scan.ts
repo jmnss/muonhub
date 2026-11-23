@@ -21,8 +21,11 @@
  * ## Discarded points
  * A point is discarded, reported, and never plotted when, while it ran: the session ended or a
  * new one started (board reset, USB replug, reconnect, console command), a periodic `ST` report
- * arrived (it resets the scalers; calibration sessions set a long `ST` interval to avoid it), a
- * command timed out or was rejected, the counters went backwards, or the run was aborted. The
+ * arrived while `RB` was being sent, the counters were reset at a display whose counts could not be
+ * read (an `ST` without its `DS`, or the reverse), a command timed out or was rejected, the
+ * counters went backwards, or the run was aborted. A periodic `ST` report that arrives inside the
+ * point, after `RB`, is not a discard: under `ST 3` its counts (since `RB`) are added to the final
+ * `DS` (calibration sessions set a long `ST` interval, but the LEOPARD board still sent them). The
  * threshold scan STOPS at the first discarded point: after a reset the board's thresholds are not
  * what the scan believes, and measuring on would plot a curve that was never measured. Points
  * taken so far are kept. The restore of the previous configuration is always attempted.
@@ -127,13 +130,33 @@ export async function measurePoint(
   // `ST 3` resets the counters at each display; the board may still send one inside a point (the
   // LEOPARD board did although `ST 3 255` was acknowledged). Its DS counts cover RB → that display,
   // so they are added to the final DS instead of discarding the point.
+  // Only displays whose ST arrived after `RB` was sent count: a pair whose ST came earlier covers
+  // time before the reset, and an ST while `RB` is in flight is ambiguous (discard).
   const carried = [0, 0, 0, 0, 0];
   let resets = 0;
+  let stSeen = 0;
+  let rbSent = false;
   const off = agent.onEvent((e) => {
     if (interference !== null) return;
+    if (e.kind === "status-report") {
+      if (e.sessionId !== start.id || !e.resets) return;
+      if (!rbSent)
+        interference = "a periodic ST report arrived while the counters were being reset (RB)";
+      else stSeen++;
+      return;
+    }
+    if (e.kind === "unpaired-scalers") {
+      if (e.sessionId === start.id && rbSent) {
+        interference =
+          "the board reset its counters at a periodic display whose counts could not be read (ST and DS lines did not pair)";
+      }
+      return;
+    }
     if (e.kind === "scalers" && e.sessionId === start.id && e.interval.source === "ST") {
-      e.interval.s.forEach((v, i) => (carried[i] = (carried[i] ?? 0) + v));
-      resets++;
+      if (stSeen > resets) {
+        e.interval.s.forEach((v, i) => (carried[i] = (carried[i] ?? 0) + v));
+        resets++;
+      }
       return;
     }
     if (e.kind === "session-end") {
@@ -149,6 +172,7 @@ export async function measurePoint(
   try {
     const hostStart = now();
     await agent.controller.send("RB");
+    rbSent = true;
     const first = await agent.controller.send("DS");
     const hostFirstDs = now();
     try {
@@ -163,6 +187,11 @@ export async function measurePoint(
     if (cur?.id !== start.id) throw discard("the session changed during the point");
     if (o.signal?.aborted === true) throw discard("the run was aborted during the measurement");
     if (last?.type !== "scalers") throw discard("the board did not answer DS with the scalers");
+    if (stSeen > resets) {
+      throw discard(
+        "the board reset its counters at a periodic display whose counts could not be read (its DS line never arrived)",
+      );
+    }
     if (resets === 0 && first?.type === "scalers" && first.s.some((v, i) => (last.s[i] ?? 0) < v)) {
       throw discard("the counters went backwards (board reset)");
     }
@@ -301,6 +330,25 @@ export interface RestoreOutcome {
   error?: string;
 }
 
+/**
+ * Switches into a calibration session. `reconfigure` stores the calibration configuration before
+ * its start sequence runs, so a failed start would leave the agent retrying INTO calibration: on
+ * failure the previous configuration is restored, and the error says whether that worked.
+ */
+async function enterCalibration(agent: CalibrationAgent, saved: Saved): Promise<void> {
+  try {
+    await agent.reconfigure(calibrationConfig(saved.config), "calibration");
+  } catch (e) {
+    const outcome = await restore(agent, saved);
+    throw new Error(
+      `could not switch the board to calibration: ${errorText(e)}; ` +
+        (outcome.ok
+          ? "the previous configuration was restored"
+          : (outcome.error ?? "the previous configuration was NOT restored")),
+    );
+  }
+}
+
 async function restore(agent: CalibrationAgent, saved: Saved): Promise<RestoreOutcome> {
   try {
     await agent.reconfigure(saved.config, saved.purpose);
@@ -365,7 +413,7 @@ export async function runThresholdScanDetailed(
     restore: { ok: true },
   };
   if (o.signal.aborted) return { ...result, stopped: "aborted" };
-  await agent.reconfigure(calibrationConfig(saved.config), "calibration");
+  await enterCalibration(agent, saved);
   try {
     for (const mv of steps) {
       if (o.signal.aborted) {
@@ -449,7 +497,7 @@ export async function runScalersPoint(
     throw new RangeError("seconds must be a positive number");
   }
   const saved = currentSession(agent);
-  await agent.reconfigure(calibrationConfig(saved.config), "calibration");
+  await enterCalibration(agent, saved);
   try {
     const point = await measurePoint(agent, 0, o);
     return { point, restore: await restore(agent, saved) };

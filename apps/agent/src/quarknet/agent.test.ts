@@ -370,6 +370,28 @@ describe("QuarkNetAgent raw layer and derived rows", () => {
     await r.stop();
   });
 
+  it("a scaler row after RB starts at the RB, not at the previous display", async () => {
+    const r = await makeRig();
+    await r.agent.start();
+    await r.until(running(r));
+    const sid = r.agent.status().session?.id ?? "";
+    await r.until(() => r.qn.scalerIntervals(sid).length >= 2, 400_000, 250);
+    const before = r.qn.scalerIntervals(sid).length;
+    const lastEnd = (r.qn.scalerIntervals(sid)[before - 1] as { endMs: number }).endMs;
+    await r.run(20_000, 250);
+    const p = r.agent.controller.send("RB");
+    await r.run(1000, 50);
+    await p;
+    const rbAt = r.now() - 1000;
+    await r.until(() => r.qn.scalerIntervals(sid).length > before, 400_000, 250);
+    const next = r.qn.scalerIntervals(sid)[before] as { startMs: number; resetBefore: boolean };
+    expect(next.startMs).toBeGreaterThan(lastEnd);
+    expect(next.startMs).toBeGreaterThanOrEqual(rbAt - 50);
+    expect(next.startMs).toBeLessThanOrEqual(rbAt + 1000);
+    expect(next.resetBefore).toBe(true);
+    await r.stop();
+  }, 120_000);
+
   it("stores triggers, scaler intervals and complete minutes; partial minutes are discarded", async () => {
     const r = await makeRig();
     await r.agent.start();

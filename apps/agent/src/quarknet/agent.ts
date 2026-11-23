@@ -125,7 +125,11 @@ export type QnAgentEvent =
   | { kind: "session-end"; sessionId: string; reason: string; at: number }
   | ({ kind: "scalers" } & QnScalerReading)
   | { kind: "minute"; minute: QnMinute }
-  | { kind: "error"; error: QnError };
+  | { kind: "error"; error: QnError }
+  /** An `ST` status report arrived; `resets` when `ST 3` mode resets the counters at it. */
+  | { kind: "status-report"; sessionId: string | null; at: number; resets: boolean }
+  /** The counters were reset at a display whose scaler row could not be read (ST/DS unpaired). */
+  | { kind: "unpaired-scalers"; sessionId: string | null; at: number };
 
 export interface QnStatus {
   version: string;
@@ -211,6 +215,8 @@ interface ActiveSession {
   clock: CpldClock;
   seq: number;
   lastScalerAt: number | null;
+  /** `RB` was sent since the last scaler row: the next row covers RB -> its display. */
+  resetByRb: boolean;
   stSentAt: number;
   /** False until the CE command was acknowledged: minute coverage starts then, not before. */
   counting: boolean;
@@ -759,6 +765,13 @@ export class QuarkNetAgent {
     const st = /^ST\s+(\d+)\s+\d+$/i.exec(text);
     if (st !== null) this.stMode = Number(st[1]);
     if (classifyCommand(text) !== "query") this.lastConfigCmdAt = this.now();
+    // `RB` resets the counters: the next periodic row covers RB -> its display, not the time since
+    // the previous display (ADR-006: counts carry their live time).
+    const ses = this.session;
+    if (/^RB$/i.test(text.trim()) && ses !== null && !ses.closing) {
+      ses.lastScalerAt = this.now();
+      ses.resetByRb = true;
+    }
     // A command that cannot be recorded is not sent: the controller rejects it (see its onOutgoing).
     const recorded = this.appendRaw([
       {
@@ -1109,6 +1122,12 @@ export class QuarkNetAgent {
       // An earlier ST that never got its DS: the counters were reset at that display anyway.
       if (this.pendingStatus !== null) this.dropPendingStatus();
       this.pendingStatus = { at: host, r };
+      this.emit({
+        kind: "status-report",
+        sessionId: this.session?.id ?? null,
+        at: host,
+        resets: this.stMode === 3,
+      });
       const s = this.session;
       if (s !== null && !s.closing && s.counting)
         s.builder.addEnv(this.tl(host), r.pressureMbar, r.temperatureC);
@@ -1125,6 +1144,7 @@ export class QuarkNetAgent {
         const s = this.session;
         if (st !== null && s !== null && !s.closing) s.lastScalerAt = st.at;
         if (s !== null && !s.closing) s.lastScalerAt = host;
+        this.emit({ kind: "unpaired-scalers", sessionId: s?.id ?? null, at: host });
         this.throttled("unpaired-scalers", () =>
           this.reporter.report(
             "warn",
@@ -1145,6 +1165,7 @@ export class QuarkNetAgent {
     if (st === null) return;
     const s = this.session;
     if (s !== null && !s.closing) s.lastScalerAt = st.at;
+    this.emit({ kind: "unpaired-scalers", sessionId: s?.id ?? null, at: st.at });
     this.throttled("unpaired-status", () =>
       this.reporter.report(
         "warn",
@@ -1190,7 +1211,8 @@ export class QuarkNetAgent {
     // `ST 3` resets the counters after each display; the first row after a start reports the
     // counts since an earlier, unknown reset, so it is a running total (resetBefore false).
     const first = s.lastScalerAt === null;
-    const resetBefore = !first && this.stMode === 3;
+    const resetBefore = !first && (this.stMode === 3 || s.resetByRb);
+    s.resetByRb = false;
     const interval: ScalerInterval = {
       startMs: first ? s.stSentAt : (s.lastScalerAt as number),
       endMs: host,
@@ -1348,6 +1370,7 @@ export class QuarkNetAgent {
         clock: new CpldClock(),
         seq: 0,
         lastScalerAt: null,
+        resetByRb: false,
         stSentAt,
         counting: false,
         countingSince: at,

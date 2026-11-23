@@ -11,7 +11,14 @@ import { QuarkNetStore } from "../store.js";
 import { parseVoltageInput } from "./input.js";
 import { asciiPlot, buildCalibration, formatPointsTable, saveCalibrationResult } from "./result.js";
 import { suggestOperatingPoint, type PlateauPoint } from "./plateau.js";
-import { createHvPlateauSession, measureHvPoint, runThresholdScan } from "./scan.js";
+import {
+  createHvPlateauSession,
+  measureHvPoint,
+  runScalersPoint,
+  runThresholdScan,
+  runThresholdScanDetailed,
+  type CalibrationAgent,
+} from "./scan.js";
 
 const T0 = 1_700_000_010_000;
 
@@ -406,6 +413,54 @@ describe("buildCalibration and formatting", () => {
 });
 
 describe("threshold scan against the virtual board", () => {
+  it("restores the previous configuration when the switch into calibration fails", async () => {
+    const r = await startedRig();
+    const before = r.agent.status().session;
+    const calls: string[] = [];
+    let first = true;
+    const flaky: CalibrationAgent = {
+      controller: r.agent.controller,
+      store: r.agent.store,
+      status: () => r.agent.status(),
+      onEvent: (f) => r.agent.onEvent(f),
+      reconfigure: (cfg, purpose) => {
+        calls.push(purpose);
+        if (first) {
+          first = false;
+          return Promise.reject(new Error("TL read-back timed out"));
+        }
+        return r.agent.reconfigure(cfg, purpose);
+      },
+    };
+    const scan = await r
+      .drive(
+        runThresholdScanDetailed(flaky, {
+          channel: 0,
+          fromMv: 100,
+          toMv: 200,
+          stepMv: 100,
+          seconds: 10,
+          onPoint: () => undefined,
+          signal: new AbortController().signal,
+        }),
+      )
+      .then(
+        () => null,
+        (e: unknown) => e as Error,
+      );
+    expect(scan?.message).toMatch(/could not switch.*restored/);
+    expect(calls).toEqual(["calibration", before?.purpose]);
+    first = true;
+    const one = await r.drive(runScalersPoint(flaky, { seconds: 10 })).then(
+      () => null,
+      (e: unknown) => e as Error,
+    );
+    expect(one?.message).toMatch(/could not switch.*restored/);
+    expect(calls).toEqual(["calibration", before?.purpose, "calibration", before?.purpose]);
+    expect(r.agent.status().session?.purpose).toBe(before?.purpose);
+    await r.stop();
+  }, 120_000);
+
   it("returns falling singles, runs as a calibration session and restores the thresholds", async () => {
     const r = await startedRig();
     const seen: PlateauPoint[] = [];
