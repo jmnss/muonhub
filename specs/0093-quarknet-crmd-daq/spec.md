@@ -289,9 +289,9 @@ to the cloud spec. No geometry default is invented: area and thickness are enter
 - [x] CA1: decoder tests on the real fixtures: every event line is classified, multi-line triggers
       are assembled, ToT and multiplicity are computed. Rollover and 1PPS-jump cases come from the
       simulator.
-- [ ] CA2: the measured CPLD frequency from the fixture is within the FR0 sanity range. Event GPS
-      times are monotonic across a rollover. *Frequency check met (real 1PPS words, 25 MHz); no
-      explicit test yet that event GPS times are monotonic across a 32-bit rollover.*
+- [x] CA2: the measured CPLD frequency from the fixture is within the FR0 sanity range. Event GPS
+      times are monotonic across a rollover. *Frequency check on the real 1PPS words (25 MHz);
+      monotonic GPS times across a 32-bit rollover: `apps/agent/src/quarknet/gps-rollover.test.ts`.*
 - [x] CA3: `formatWcCommand([0,1],2) === "WC 00 13"`, `([0,1,2,3],2) === "WC 00 1F"`,
       `([0,2,3],3) === "WC 00 2D"`.
 - [x] CA4: an end-to-end agent test against the virtual board: start sequence sent, raw lines in
