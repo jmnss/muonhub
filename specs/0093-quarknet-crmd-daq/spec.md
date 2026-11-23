@@ -106,7 +106,7 @@ reuses the FR1 write path.
   them as the session configuration (origin `default`), and keeps them until a calibration is
   applied. The manual's factory threshold is −300 mV.
 - `formatWcCommand(activeChannels, fold)`: the left hex digit is fold − 1, the right is the
-  channel mask (manual: `WC 00 1F` = 2-fold, all channels; `WC 00 2D` = 3-fold without Ch2;
+  channel mask (manual: `WC 00 1F` = 2-fold, all channels; `WC 00 2D` = 3-fold with Ch0, Ch2, Ch3 — the manual's "without channel 2" counts from 1; mask bit n = channel n, confirmed by the LEOPARD board, whose `C0=17` reads back as "Ch(s) Enabled: 2,1,0";
   LEOPARD: `WC 00 13`). Gate width is in CPLD ticks, low byte in register 2 and high byte in
   register 3.
 - **A configuration change (thresholds, coincidence, gate) ends the session and starts a new
@@ -278,7 +278,7 @@ to the cloud spec. No geometry default is invented: area and thickness are enter
 - [ ] CA2: the measured CPLD frequency from the fixture is within the FR0 sanity range. Event GPS
       times are monotonic across a rollover.
 - [ ] CA3: `formatWcCommand([0,1],2) === "WC 00 13"`, `([0,1,2,3],2) === "WC 00 1F"`,
-      `([0,1,3],3) === "WC 00 2D"`.
+      `([0,2,3],3) === "WC 00 2D"`.
 - [ ] CA4: an end-to-end agent test against the virtual board: start sequence sent, raw lines in
       both directions stored, decoded rows and complete minutes stored, partial minutes discarded.
 - [ ] CA5: calibration assistant tests against the virtual board: threshold scan and HV plateau

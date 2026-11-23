@@ -189,7 +189,7 @@ A virtual board in `packages/simulator` makes everything testable without hardwa
 ```ts
 expect(formatWcCommand([0, 1], 2)).toBe("WC 00 13");
 expect(formatWcCommand([0, 1, 2, 3], 2)).toBe("WC 00 1F");
-expect(formatWcCommand([0, 1, 3], 3)).toBe("WC 00 2D");
+expect(formatWcCommand([0, 2, 3], 3)).toBe("WC 00 2D");
 expect(() => formatWcCommand([0, 1], 3)).toThrow(RangeError);
 expect(() => formatWcCommand([4], 1)).toThrow(RangeError);
 expect(formatGateCommands(100)).toEqual(["WC 02 64", "WC 03 00"]);
