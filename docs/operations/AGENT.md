@@ -126,7 +126,7 @@ LEOPARD board on a workstation (save as `~/muonhub-qn.json`, use `--config ~/muo
 | `quarknet console --send "DS" --send "TL"` | the same, non-interactive |
 | `quarknet scalers [--seconds 60]` | one `RB` ... `DS` measurement: hex and decimal counts, rate per minute ± sigma, expected accidentals, the interval by the board's CPLD S5 clock (used for the rates) and the host-time cross-check |
 | `quarknet calibrate threshold --channel N --from MV --to MV --step MV [--seconds 10]` | threshold scan, each point live, table and text plot at the end. Ctrl-C aborts and restores the configuration |
-| `quarknet calibrate hv --channel N --reference M [--seconds 120]` | guided plateau: you type the voltage read at the power distribution box (`0.85`, `0,85`, `850 mV`); `u` undoes the last point, `d` finishes; accept the suggestion, override with your voltage, or discard. Saves a versioned calibration |
+| `quarknet calibrate hv --channel N --reference M [--seconds 120]` | guided plateau: you type the voltage read at the power distribution box (`0.85`, `0,85`, `850 mV`); `u` undoes the last point, `d` finishes; accept the suggestion, override with your voltage, or discard. With no plateau (at least 0.2 V flat, slope below 5 % per 0.1 V), or a still-rising curve, there is no suggestion. Saves a versioned calibration |
 | `quarknet calibrations [--apply VERSION]` | list stored calibrations, or apply one's thresholds (starts a new session; HV values are reminders: set them by hand) |
 
 Every command the CLI causes is printed as `> CMD`, and is stored in the raw layer (console lines
@@ -144,7 +144,7 @@ token as the setup forms; every POST needs all of them) adds, under **QuarkNet**
 | `/quarknet` | status: session and purpose, configuration, clock, GPS, last scaler interval with rates ± sqrt(N)/T, last error, gaps/late/orphans, last calibration, and the separate "Save to board" button |
 | `/quarknet/scalers` | one `RB`...`DS` point: counts in hex and decimal, rate ± sigma, expected accidentals |
 | `/quarknet/calibrate/threshold` | threshold scan form (channel, from, to, step, seconds), live progress, plot with error bars |
-| `/quarknet/calibrate/hv` | HV plateau: manual's procedure, optional "set all thresholds to 300 mV first" (checked by default), voltage input (`0.85`, `0,85`, `850 mV`), live plots of coincidences and singles, suggestion with reason, accept / override / discard / undo |
+| `/quarknet/calibrate/hv` | HV plateau: manual's procedure, optional "set all thresholds to 300 mV first" (checked by default), voltage input (`0.85`, `0,85`, `850 mV`), live plots of coincidences and singles, suggestion with reason (none when there is no plateau or the curve is still rising), accept / override / discard / undo |
 | `/quarknet/calibrations` | stored versions, compare two side by side (`?a=1&b=2`), apply (thresholds, new session; HV is shown as a reminder only) |
 | `/quarknet/console` | **404 unless `maintenanceMode` is true.** One printable-ASCII line (at most 64 characters, no CR/LF); the command and the reply are shown |
 | `/quarknet/progress.json` | state of the running job (the pages refresh themselves every 5 s while it runs) |

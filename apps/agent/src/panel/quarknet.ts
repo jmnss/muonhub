@@ -623,7 +623,7 @@ export class QuarkNetPanel {
     const finish =
       v.points.length === 0 || run
         ? ""
-        : `<h2>Operating point</h2><p>${sug === null ? "No plateau found yet: it needs at least three consecutive points with a similar rate, with no significant rise across them or after them." : `Suggested: <b>${esc(sug.x)} V</b>. ${esc(sug.reason)}`}</p>
+        : `<h2>Operating point</h2><p>${sug === null ? "No plateau found yet: it needs at least 0.2 V of flat curve (fitted slope, with its uncertainty, below 5 % per 0.1 V) and no higher point above it. If the coincidences are still rising, measure at higher voltages." : `Suggested: <b>${esc(sug.x)} V</b>. ${esc(sug.reason)}`}</p>
 <form method="post" action="/quarknet/calibrate/hv">${this.csrfField(csrf)}
 ${sug === null ? "" : '<button name="action" value="accept">Accept the suggestion</button> '}<button name="action" value="undo">Undo the last point</button> <button name="action" value="discard" class="danger">Discard the plateau</button></form>
 <form method="post" action="/quarknet/calibrate/hv">${this.csrfField(csrf)}<input type="hidden" name="action" value="override">

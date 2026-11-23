@@ -104,21 +104,35 @@ versioned **calibration**.
 **In the panel** (page `/quarknet/calibrate/hv`, see section 6) the same steps are a form with live
 plots. The page can first set all thresholds to 300 mV (checked by default).
 
-How the suggestion is chosen: the plateau starts at the first point that begins a run of at least
-three points whose coincidence rate agrees (within 2 sigma, and at least a 2 % margin) with the
-running mean. A run does not count when its points still climb (a straight-line fit with a slope
-above 2 sigma that changes the rate by more than 2 % across the run), or when a point measured
-above it is higher by more than 3 sigma and 5 %. The suggestion is the first point of the first
-run that passes. If there is no such run, you get **no suggestion**; that is an answer, not an
-error. Take more points, at higher voltages if the coincidences are still rising.
+How the suggestion is chosen. A **plateau** is a run of at least three points whose coincidence
+rate agrees with the running mean (within 2 sigma, and at least a 2 % margin) and that is shown
+to be flat:
 
-If the plateau is narrower than 0.1 V and reaches the highest voltage you measured, the suggestion
-says it is **not confirmed**: measure a few points above it before you trust it.
+- it spans at least **0.2 V** (three of the manual's 0.1 V steps);
+- its fitted straight-line slope, including its 2 sigma uncertainty, is below **5 % per 0.1 V**;
+- no point measured above it is higher by more than 3 sigma and 5 %.
+
+The suggestion is about **one step (0.1 V) above the start** of the plateau, as the manual
+advises ("not far after the plateau begins"; drift matters least near its centre). The
+suggestion says where singles start to rise much faster than coincidences (possible noise); stay
+below that. If there is no plateau, you get **no suggestion**. That is an answer, not an error:
+take more points, at higher voltages if the coincidences are still rising.
 
 **Measure the whole range the manual asks for (0.5 to 1.5 V in 0.1 V steps), not only around the
-expected value.** On the lab board on 2026-11-23, a scan of channel 1 from 0.70 to 0.88 V showed a
-short flat stretch near 0.73 V, but the coincidences kept rising by about 48 % across the scan.
-There was no plateau yet.
+expected value.** On the lab board on 2026-11-23, a scan of channel 1 from 0.70 to 0.88 V rose
+by about 48 % (21 % per 0.1 V) with no bend: there was no plateau within 0.70-0.88 V.
+Accidentals (under 1 per minute) cannot explain the rise; most likely channel 1's efficiency was
+still increasing.
+
+Checks that make a plateau scan trustworthy:
+
+1. **Measure the first voltage again at the end.** The scan runs upward in time, so a drift with
+   time looks like a voltage effect.
+2. **One point with the paddles moved apart sideways** measures the correlated background that is
+   not from muons crossing both paddles.
+3. **Singles with the room lights on and off** show a light leak.
+4. Optional: **a run with a delay cable** on one channel measures the accidentals and the
+   coincidence window.
 
 ### Step 3 (optional). Threshold scan
 

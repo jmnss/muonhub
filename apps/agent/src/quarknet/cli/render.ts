@@ -200,7 +200,7 @@ export function renderHvInstructions(channel: number, reference: number, seconds
 
 export function renderSuggestion(op: OperatingPoint | null, unit: string): string {
   if (op === null) {
-    return "No plateau found yet (it needs at least three consecutive points with a similar rate, with no significant rise across them or after them).";
+    return "No plateau found yet: it needs at least 0.2 V of flat curve (fitted slope, with its uncertainty, below 5 % per 0.1 V) and no higher point above it. If the coincidences are still rising, measure at higher voltages.";
   }
   const r = (v: number): string => String(Number(v.toPrecision(6)));
   return (

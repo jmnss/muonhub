@@ -477,10 +477,13 @@ expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
     purpose is `calibration`)
   - `measureHvPoint(agent, o: { channel; referenceChannel; volts: number; seconds }):
     Promise<PlateauPoint>`
-  - `suggestOperatingPoint(points: PlateauPoint[]): { x: number; reason: string } | null`
-    (deterministic. Rule: first point after which the coincidence rate stays within 1σ of the
-    running mean for ≥ 3 consecutive points; `null` if no plateau; `reason` is the one-sentence
-    on-screen explanation)
+  - `suggestOperatingPoint(points: PlateauPoint[], metric): OperatingPoint | null`, where
+    `OperatingPoint` is `{ x; reason; plateauFromX; plateauToX; pointsInPlateau; slopePerStep;
+    slopeUpperPerStep; noiseFromX; uncertainty }` (deterministic. Rule as amended 2026-11-23: the
+    first run of ≥ 3 points within 2σ, with a 2 % floor, of the running mean that spans ≥ 0.2 V,
+    whose 95 % slope upper bound is ≤ 5 % per 0.1 V, and with no later point higher by > 3σ and
+    > 5 %. The suggestion is about 0.1 V above the plateau start. `null` if there is no plateau.
+    `reason` is the one-sentence on-screen explanation; see `plateau.ts`)
   - `buildCalibration(o: {...}): v2.Calibration` (parameters `thresholdCh{n}Mv`, `hvCh{n}V`,
     origin `suggested` | `manual`, uncertainty)
   - `parseVoltageInput(s: string): { ok: true; volts: number } | { ok: false; reason: string }`
@@ -489,7 +492,7 @@ expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
 - [x] **Step 1: Failing tests** with the virtual board at high `speed`: the threshold scan
       returns falling singles. An HV scan over the sigmoid → `suggestOperatingPoint` picks the
       same x on every run (seeded) and that x lies at the plateau start ± 1 step. A flat-free
-      curve → `null`. `buildCalibration` output passes `v2.CalibrationSchema`. `parseVoltageInput`:
+      curve → `null`; a still-rising curve with a flat stretch → `null`. `buildCalibration` output passes `v2.CalibrationSchema`. `parseVoltageInput`:
       `"0,85"` → 0.85, `"850 mV"` → 0.85, `"0.85V"` → 0.85, `"abc"`/`""`/`"-1"` → error.
       `power cycle during a point discards it`.
 - [x] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** PASS (CA5).
@@ -498,6 +501,12 @@ expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
       1 sigma band 32 % of the time; see `plateau.ts`). The scan stops at the first discarded
       point; calibration sessions set `ST 3 255` so a periodic report never resets the scalers
       mid-point.
+      _Log 2026-11-23 (69faa8f, then the physicist's review):_ the lab Ch1 scan (0.70-0.88 V,
+      rising by about 48 %) was called a plateau at 0.725 V. The rule now requires proof of
+      flatness: ≥ 0.2 V wide, a slope upper bound ≤ 5 % per 0.1 V, and no higher later point. The
+      suggestion moved to about 0.1 V above the plateau start, and the noise margin went from
+      20 % to 100 %. Tests: no plateau on the lab scan at any length, ≤ 2 % false plateaus on 200
+      simulated straight rises.
 - [x] **Step 5:** commit `feat(agent): QuarkNet calibration engine`.
       _Log 2026-11-23 (threshold rule):_ the plateau rule is right for HV but wrong for threshold
       scans (a real Ch0 scan 300 to 1000 mV had flat coincidences and the rule suggested 300 mV,

@@ -16,7 +16,13 @@ plan: `specs/0093-quarknet-crmd-daq/spec.md`, `docs/product/plans/0093-quarknet-
    and used on the real board before the panel pages. *Contributor.*
 6. **Plateau rule:** the first point of a run of at least three points that agree with the running
    mean within 2 sigma, with a 2 % floor. The 1 sigma of the first sketch fails a truly flat curve
-   32 % of the time.
+   32 % of the time. *Amended the same day* after the lab Ch1 scan (0.70-0.88 V, still rising by
+   about 48 %) was called a plateau at 0.725 V, and after the physicist's review of a first fix
+   (69faa8f, which still found a plateau on 86 % of simulated straight rises): a run must prove it
+   is flat. It must span at least 0.2 V, the 95 % upper bound of its fitted slope must be at most
+   5 % per 0.1 V, and no later point may be higher by more than 3 sigma and 5 %. The suggestion is
+   about 0.1 V above the plateau start, and the noise flag needs singles to double relative to
+   coincidences.
 7. **Threshold rule:** the manual's noise kink (chapter 2, Figure 12), by a two-segment fit of
    ln(rate). The plateau rule is wrong for thresholds: on the real Ch0 scan it suggested 300 mV,
    the noisiest setting.
@@ -28,6 +34,11 @@ plan: `specs/0093-quarknet-crmd-daq/spec.md`, `docs/product/plans/0093-quarknet-
 10. **Board control only on an owner-only socket.** `control.sock` (0660) is read-only;
     everything that can change the board or the store uses `qn-control.sock` (0600, service user).
     Found by the security review of the panel and control routes.
+11. **Clock for calibration points:** the board's CPLD S5 clock, with host time as the
+    cross-check. *Contributor.*
+12. **Periodic displays around a point, after the whole-branch reviews:** only displays whose `ST`
+    arrived after `RB` are added. An `ST` while `RB` is in flight, or a display whose `ST` and
+    `DS` did not pair, discards the point.
 
 ## Facts established
 

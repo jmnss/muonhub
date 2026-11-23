@@ -62,12 +62,13 @@ the plateau, and the consistency check.
 ### FR0 — Real capture before decoding (first task, gates the rest)
 
 Record a real session from the LEOPARD board: power-up output, the responses to the manual's
-start-of-run sequence (`H1, H2, DG, DC, DS, DT, BA, TH, TI, V1, V2, ST 3 5, SA 1`) and to
+start-of-run sequence (`H1, DG, DC, DS, DT, BA, TH, TI, V1, V2, ST 3 5, SA 1`; `H2`, listed in the
+draft, is not a command on firmware 1.12 and was removed after the FR0 capture) and to
 `TL`/`WC`/`CD`/`CE`, followed by at least one hour of event stream with `ST` reports. The capture
 pins the facts this spec cannot assert yet:
 
 - whether commands are echoed, and how a response ends (prompt, blank line, fixed line count);
-- the exact text of `DS`, `ST`, `BA`, `TH`, `DG`, `TI`, `H1`/`H2`, and `V1`/`V2` responses;
+- the exact text of `DS`, `ST`, `BA`, `TH`, `DG`, `TI`, `H1`, and `V1`/`V2` responses;
 - the **nominal CPLD frequency**. The manual contradicts itself: "25 MHz… ticks every 40 ns", and
   elsewhere "units of 10 ns". It also gives TMC units of 1.25 ns, with 0.75 ns "pre-6000". The
   decoder measures the frequency (FR2) and does not hardcode it; the capture confirms the nominal
@@ -94,7 +95,7 @@ reuses the FR1 write path.
   timeout or an unrecognised response is an **error surfaced in status and the event log**, never
   a silent default.
 - **Session start sequence** (configurable, defaults from the manual): `CD` → identification and
-  status queries (`H1`, `H2`, `DG`, `DS`, `DT`, `BA`, `TH`, `TI`, `V1`, `V2`) → `TL` for each
+  status queries (`H1`, `DG`, `DS`, `DT`, `BA`, `TH`, `TI`, `V1`, `V2`) → `TL` for each
   active channel → `WC 00 <xy>` → gate width (`WC 02`/`WC 03`) → `ST 3 1` (status and scalers
   every minute, counters reset after each display) → `CE`. The same queries run at session end.
 - **No `SA` by default** *(Adjutant's call)*. `SA 1` writes the configuration to the board's
@@ -139,7 +140,7 @@ reuses the FR1 write path.
   initialising (manual) and get no GPS time. `V` validity and status-flag bits are kept on the
   event and shown, never hidden.
 - **Responses:** `DS` (scalers S0–S3 singles, S4 coincidences, hex), `ST` (pressure, temperature,
-  scalers, GPS summary), `BA`, `TH`, `DG`, `TI`, and `H1`/`H2`/`V1`/`V2` (identification and
+  scalers, GPS summary), `BA`, `TH`, `DG`, `TI`, and `H1`/`V1`/`V2` (identification and
   settings) are parsed into typed readings. Exact grammars come from FR0.
 - **Integrity:** host receipt time is always recorded. A 32-bit rollover is handled, not treated
   as a reset. A trigger-count discontinuity or a scaler that goes backwards without the agent
@@ -192,7 +193,9 @@ command the assistant sends appears in a visible log, so users can learn what is
 - **Suggested operating point:** near the start of the plateau, as the manual advises, with the
   reasoning shown. The user accepts or overrides it. *(The plateau-detection rule is the
   builder's choice; it must be deterministic, tested on simulated curves, and explainable in one
-  sentence on screen.)*
+  sentence on screen.)* A flat stretch on a still-rising curve is not a plateau: the rule must
+  show that the curve is flat, not merely fail to show a slope (amended 2026-11-23 after the
+  lab Ch1 scan).
 - **Accidental coincidences:** for a 2-fold setup, R_acc ≈ 2·τ·R₀·R₁, with τ the resolving
   half-window, equal to the gate width W (first hit opens a gate of width W; total window 2τ).
   W comes from the gate-width registers at **10 ns per count**, not the 40 ns tick and not the
@@ -237,7 +240,7 @@ values, a specific `TL`), a free-form console sends any text command to the DAQ 
 - **Provenance stays honest:** a command that changes the board's configuration (`TL`, `WC`, `WT`,
   `ST`, `RB`, `RE`, `SA`, and any command the agent does not recognise as a pure query) ends the
   current session and starts a new one, whose configuration is read back from the board. Known
-  queries (`DG`, `DS`, `DC`, `DT`, `BA`, `TH`, `TI`, `H1`, `H2`, `V1`, `V2`) do not.
+  queries (`DG`, `DS`, `DC`, `DT`, `BA`, `TH`, `TI`, `H1`, `V1`, `V2`) do not.
 - **Input checks:** one line at a time, printable ASCII only, bounded length, and no CR/LF
   injection inside a line.
 

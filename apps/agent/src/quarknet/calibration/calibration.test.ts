@@ -242,12 +242,14 @@ describe("suggestOperatingPoint", () => {
   const sigmoid = (x: number): number => 400 / (1 + Math.exp(-(x - 0.75) / 0.05));
   const xs = Array.from({ length: 11 }, (_, i) => 0.5 + i * 0.1);
 
-  it("picks the start of the plateau on a clean sigmoid, deterministically", () => {
+  it("finds the plateau start on a clean sigmoid and suggests one step above it, deterministically", () => {
     const points = xs.map((x) => pt(x, sigmoid(x)));
     const a = suggestOperatingPoint(points, { metric: "coincidences" });
     const b = suggestOperatingPoint([...points].reverse(), { metric: "coincidences" });
     expect(a).not.toBeNull();
-    expect(Math.abs((a?.x ?? 0) - 0.9)).toBeLessThanOrEqual(0.1 + 1e-9);
+    expect(Math.abs((a?.plateauFromX ?? 0) - 0.9)).toBeLessThanOrEqual(0.1 + 1e-9);
+    expect(a?.x).toBeCloseTo((a?.plateauFromX ?? 0) + 0.1, 9);
+    expect(a?.slopeUpperPerStep ?? 1).toBeLessThanOrEqual(0.05);
     expect(b?.x).toBe(a?.x);
     expect(a?.reason).toMatch(/plateau/i);
     expect(a?.reason.split(/\.\s/).length).toBeLessThanOrEqual(1 + 1);
@@ -272,8 +274,8 @@ describe("suggestOperatingPoint", () => {
       });
       const s = suggestOperatingPoint(points, { metric: "coincidences" });
       expect(s).not.toBeNull();
-      offsets.push(Math.abs((s?.x ?? 9) - 0.9));
-      signed.push((s?.x ?? 9) - 0.9);
+      offsets.push(Math.abs((s?.plateauFromX ?? 9) - 0.9));
+      signed.push((s?.plateauFromX ?? 9) - 0.9);
     }
     // statistical: nearly all within one step of the plateau start, none far off
     expect(offsets.filter((d) => d <= 0.1 + 1e-9).length).toBeGreaterThanOrEqual(51);
@@ -315,21 +317,41 @@ describe("suggestOperatingPoint", () => {
   ];
   const labPoints = labCh1.map(([x, n, sec]) => pt(x, (n * 60) / sec, sec));
 
-  it("does not call a flat stretch a plateau when the rate keeps rising after it (lab Ch1)", () => {
-    const s = suggestOperatingPoint(labPoints, { metric: "coincidences" });
-    expect(s === null || s.x >= 0.84).toBe(true);
-    if (s !== null) {
-      expect(s.confirmed).toBe(false);
-      expect(s.reason).toMatch(/higher/i);
+  it("finds no plateau on the lab Ch1 scan, whatever point it stops at", () => {
+    for (const n of [6, 8, 10, 13, 15, 16]) {
+      expect(suggestOperatingPoint(labPoints.slice(0, n), { metric: "coincidences" })).toBeNull();
     }
+    // the full scan in any order, also without the last point
+    expect(
+      suggestOperatingPoint([...labPoints].reverse().slice(1), { metric: "coincidences" }),
+    ).toBeNull();
   });
 
-  it("a plateau 0.6 V wide is confirmed even though it reaches the last point", () => {
-    const s = suggestOperatingPoint(
-      xs.map((x) => pt(x, sigmoid(x))),
-      { metric: "coincidences" },
-    );
-    expect(s?.confirmed).toBe(true);
+  it("almost never finds a plateau on a straight rise like the lab's (200 seeded Poisson scans)", () => {
+    let state = 777;
+    const uniform = (): number => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return (state + 0.5) / 2 ** 32;
+    };
+    const normal = (): number =>
+      Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform());
+    let found = 0;
+    for (let k = 0; k < 200; k++) {
+      const points = labCh1.map(([x, , sec]) => {
+        const mean = ((610 + 1619 * (x - 0.698)) * sec) / 60; // counts, the lab's fitted line
+        const n = Math.max(0, Math.round(mean + Math.sqrt(mean) * normal()));
+        return pt(x, (n * 60) / sec, sec);
+      });
+      if (suggestOperatingPoint(points, { metric: "coincidences" }) !== null) found++;
+    }
+    expect(found).toBeLessThanOrEqual(4); // at most 2 %
+  });
+
+  it("needs at least 0.2 V of flat curve", () => {
+    const narrow = [0.8, 0.85, 0.9, 0.95].map((x) => pt(x, 400, 120));
+    expect(suggestOperatingPoint(narrow, { metric: "coincidences" })).toBeNull();
+    const wide = [0.8, 0.85, 0.9, 0.95, 1.0].map((x) => pt(x, 400, 120));
+    expect(suggestOperatingPoint(wide, { metric: "coincidences" })?.plateauFromX).toBe(0.8);
   });
 
   it("flags the noise region where singles rise faster than coincidences", () => {
@@ -582,15 +604,16 @@ describe("high-voltage plateau against the virtual board", () => {
     return { x: s?.x ?? null, points: [...session.points] };
   }
 
-  it("suggests the plateau start, the same x on every seeded run", async () => {
+  it("suggests one step above the plateau start, the same x on every seeded run", async () => {
     const a = await sweep(5);
     const a2 = await sweep(5);
     const b = await sweep(23);
     expect(a.x).not.toBeNull();
     expect(a2.x).toBe(a.x);
-    // logistic mid 0.75 V, width 0.05 V: 95 % efficiency at 0.9 V
-    expect(Math.abs((a.x ?? 0) - 0.9)).toBeLessThanOrEqual(0.1 + 1e-9);
-    expect(Math.abs((b.x ?? 0) - 0.9)).toBeLessThanOrEqual(0.1 + 1e-9);
+    // logistic mid 0.75 V, width 0.05 V: 95 % efficiency at 0.9 V, so the plateau starts near
+    // 0.9 V and the suggestion is one 0.1 V step above it
+    expect(Math.abs((a.x ?? 0) - 1.0)).toBeLessThanOrEqual(0.1 + 1e-9);
+    expect(Math.abs((b.x ?? 0) - 1.0)).toBeLessThanOrEqual(0.1 + 1e-9);
     expect(a.points).toHaveLength(11);
     expect(a.points[0]?.x).toBeCloseTo(0.5, 9);
     // singles of the channel under test rise with the voltage
