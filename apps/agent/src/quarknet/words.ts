@@ -19,8 +19,12 @@ export interface EventWords {
   gpsValid: boolean;
   /** Word 14: satellites in view. */
   satellites: number;
-  /** Word 15: DAQ status flags (hex, may be one digit). */
+  /** Word 15: DAQ status flags (hex, may be one digit), raw. */
   status: number;
+  /** Status bit 0x2 on this firmware: trigger FIFO full. (Bits 0x1 and 0x4 are unused.) */
+  fifoFull: boolean;
+  /** Status bit 0x8 on this firmware: current or last 1PPS tick not within 25 MHz +-50 ns. */
+  ppsOutOfTolerance: boolean;
   /** Word 16: 1PPS to GPS delay in ms (signed decimal, explicit sign). */
   ppsDelayMs: number;
 }
@@ -55,6 +59,7 @@ export function decodeEventLine(text: string): EventWords | null {
   if (!/^\d{1,2}$/.test(w14)) return null;
   if (!/^[0-9A-Fa-f]{1,8}$/.test(w15)) return null;
   if (!/^[+-]\d+$/.test(w16)) return null;
+  const status = parseHexCount(w15);
   return {
     trigger: parseHexCount(w1),
     edges,
@@ -63,7 +68,9 @@ export function decodeEventLine(text: string): EventWords | null {
     gpsDate: w12,
     gpsValid: w13 === "A",
     satellites: parseInt(w14, 10),
-    status: parseHexCount(w15),
+    status,
+    fifoFull: (status & 0x2) !== 0,
+    ppsOutOfTolerance: (status & 0x8) !== 0,
     ppsDelayMs: parseInt(w16, 10),
   };
 }

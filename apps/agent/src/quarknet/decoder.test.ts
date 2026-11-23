@@ -34,6 +34,8 @@ describe("decodeEventLine", () => {
       gpsValid: false,
       satellites: 0,
       status: 0,
+      fifoFull: false,
+      ppsOutOfTolerance: false,
       ppsDelayMs: 42,
     });
   });
@@ -57,6 +59,39 @@ describe("decodeEventLine", () => {
     expect(decodeEventLine(ok.replace("+0042", "0042"))).toBeNull();
     expect(decodeEventLine("")).toBeNull();
     expect(decodeEventLine("DS")).toBeNull();
+  });
+});
+
+describe("status flags and help examples", () => {
+  const tail = "DE1C993A 132532.010 111007 A 05";
+  it("names the firmware's status bits", () => {
+    const f = (s: string) => dec(`DE799F14 BB 00 00 00 00 00 00 00 ${tail} ${s} +0060`);
+    expect(f("0")).toMatchObject({ status: 0, fifoFull: false, ppsOutOfTolerance: false });
+    expect(f("2")).toMatchObject({ fifoFull: true, ppsOutOfTolerance: false });
+    expect(f("8")).toMatchObject({ fifoFull: false, ppsOutOfTolerance: true });
+    expect(f("A")).toMatchObject({ status: 10, fifoFull: true, ppsOutOfTolerance: true });
+  });
+  it("View Mode 1 decimal lines are not event lines", () => {
+    expect(decodeEventLine("ED608136 3100     0  3700     0  3976416186 132542.010 111007 A 05 0 +0060")).toBeNull();
+    expect(decodeEventLine("  Timer   ch0   ch1   ch2   ch3  1pps Dec")).toBeNull();
+  });
+  it("times the GPS-valid example from the board's HT help", () => {
+    const lines = [
+      "DE799F14 BB 00 00 00 00 00 00 00 DE1C993A 132532.010 111007 A 05 0 +0060",
+      "DE799F15 00 00 00 00 21 00 00 00 DE1C993A 132532.010 111007 A 05 0 +0060",
+      "DE799F15 00 35 00 00 00 00 00 00 DE1C993A 132532.010 111007 A 05 0 +0060",
+      "DE799F15 00 00 00 00 00 3C 00 00 DE1C993A 132532.010 111007 A 05 0 +0060",
+    ];
+    const words = lines.map(dec);
+    const a = new TriggerAssembler();
+    for (const w of words) a.push(w, 40);
+    const [t] = a.flush();
+    expect(t?.lines).toBe(4);
+    expect(t?.channels.map((c) => c.channel)).toEqual([0, 2]);
+    const expected =
+      Date.UTC(2007, 9, 11, 13, 25, 32) + (((0xde799f14 - 0xde1c993a) >>> 0) / 25_000_000) * 1000;
+    expect(eventGpsTimeMs(words[0] as EventWords, 25_000_000)).toBeCloseTo(expected, 6);
+    expect(eventGpsTimeMs(words[0] as EventWords, null)).toBeNull();
   });
 });
 
