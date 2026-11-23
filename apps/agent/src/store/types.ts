@@ -10,6 +10,10 @@ import type { v2 } from "@muonhub/shared";
 export const RAW_FLAG_LOSSY = 1;
 export const RAW_FLAG_SPLIT = 2;
 export const RAW_FLAG_TRUNCATED = 4;
+/** A line the agent sent to the device (a command), kept in order with what it received. */
+export const RAW_FLAG_OUTGOING = 8;
+/** A line typed by a person on the console (as opposed to one the agent sent by itself). */
+export const RAW_FLAG_MANUAL = 16;
 
 export interface RawLineRow {
   deviceId: string;

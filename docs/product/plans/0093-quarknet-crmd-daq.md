@@ -379,13 +379,13 @@ expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
   - `exportSessionRaw(store: LocalStore, sessionId: string): string` (incoming raw lines only,
     `\r\n` joined, byte-identical to what the DAQ sent)
 
-- [ ] **Step 1: Failing tests:** store round trip for each table. `untimed triggers flag the
+- [x] **Step 1: Failing tests:** store round trip for each table. `untimed triggers flag the
       minute`: one trigger with `gpsMs null` → `timing "partial"`, `untimed 1`. The first and last
       partial minutes are not emitted. Pressure is the mean of the readings, and absent when there
       are none (not 0). Export excludes `RAW_FLAG_OUTGOING` lines and reproduces the incoming
       bytes exactly (CA6). Insert of the same minute twice → `"duplicate"`.
-- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** PASS.
-- [ ] **Step 5:** commit `feat(agent): QuarkNet local tables, complete minutes and raw export`.
+- [x] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** PASS.
+- [x] **Step 5:** commit `feat(agent): QuarkNet local tables, complete minutes and raw export`.
 
 ### Task 8: QuarkNet agent and runtime wiring
 
