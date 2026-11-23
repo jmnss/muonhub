@@ -47,7 +47,10 @@ describe("decodeEventLine", () => {
     expect(w.satellites).toBe(4);
     expect(w.status).toBe(2);
     expect(w.ppsDelayMs).toBe(-389);
-    expect(dec(line("00000001", "A1 00 00 00 00 00 00 00", "00000000 000000.000 010100 V 00 1F +0000")).status).toBe(0x1f);
+    expect(
+      dec(line("00000001", "A1 00 00 00 00 00 00 00", "00000000 000000.000 010100 V 00 1F +0000"))
+        .status,
+    ).toBe(0x1f);
   });
   it("returns null for anything but 16 well-formed words", () => {
     const ok = REAL[0] as string;
@@ -72,7 +75,9 @@ describe("status flags and help examples", () => {
     expect(f("A")).toMatchObject({ status: 10, fifoFull: true, ppsOutOfTolerance: true });
   });
   it("View Mode 1 decimal lines are not event lines", () => {
-    expect(decodeEventLine("ED608136 3100     0  3700     0  3976416186 132542.010 111007 A 05 0 +0060")).toBeNull();
+    expect(
+      decodeEventLine("ED608136 3100     0  3700     0  3976416186 132542.010 111007 A 05 0 +0060"),
+    ).toBeNull();
     expect(decodeEventLine("  Timer   ch0   ch1   ch2   ch3  1pps Dec")).toBeNull();
   });
   it("times the GPS-valid example from the board's HT help", () => {
@@ -115,7 +120,10 @@ describe("TriggerAssembler", () => {
   });
   it("starts a new trigger at RE0 bit 7 and emits the previous one", () => {
     const a = new TriggerAssembler();
-    const lines = [...REAL, "31543604 A1 00 00 00 00 00 00 00 30EAFC57 001435.008 060180 V 00 0 +0042"];
+    const lines = [
+      ...REAL,
+      "31543604 A1 00 00 00 00 00 00 00 30EAFC57 001435.008 060180 V 00 0 +0042",
+    ];
     const out = lines.flatMap((l) => a.push(dec(l), 40));
     expect(out).toHaveLength(1);
     expect(out[0]?.lines).toBe(3);
@@ -151,10 +159,40 @@ describe("TriggerAssembler", () => {
     a.push(dec(line("00000000", "A0 00 00 00 00 00 00 00")), 40);
     expect(a.flush()[0]?.initialising).toBe(true);
   });
-  it("drops continuation lines that have no open trigger", () => {
+  it("counts and keeps continuation lines that have no open trigger", () => {
     const a = new TriggerAssembler();
+    expect(a.orphanLines).toBe(0);
     expect(a.push(dec(REAL[1] as string), 40)).toEqual([]);
     expect(a.flush()).toEqual([]);
+    expect(a.orphanLines).toBe(1);
+    expect(a.takeOrphans().map((w) => w.trigger)).toEqual([0x3114d4e2]);
+    expect(a.takeOrphans()).toEqual([]);
+  });
+  it("a continuation far from the first line is an orphan, not part of the trigger", () => {
+    const a = new TriggerAssembler();
+    a.push(dec(line("00001000", "A0 00 00 00 00 00 00 00")), 40);
+    a.push(dec(line("00001001", "00 20 00 00 00 00 00 00")), 40);
+    a.push(dec(line("00007000", "00 00 00 00 00 00 00 00")), 40);
+    const [t] = a.flush();
+    expect(t?.lines).toBe(2);
+    expect(a.orphanLines).toBe(1);
+    expect(a.takeOrphans()).toHaveLength(1);
+  });
+  it("markMalformed closes the open trigger as truncated so later lines are orphans", () => {
+    const a = new TriggerAssembler();
+    a.push(dec(line("00001000", "A0 00 00 00 00 00 00 00")), 40);
+    const [t, ...rest] = a.markMalformed();
+    expect(rest).toEqual([]);
+    expect(t?.truncated).toBe(true);
+    a.push(dec(line("00001001", "00 20 00 00 00 00 00 00")), 40);
+    expect(a.orphanLines).toBe(1);
+    expect(a.flush()).toEqual([]);
+    expect(a.markMalformed()).toEqual([]);
+  });
+  it("a normally closed trigger is not truncated", () => {
+    const a = new TriggerAssembler();
+    for (const l of REAL) a.push(dec(l), 40);
+    expect(a.flush()[0]?.truncated).toBe(false);
   });
 });
 
@@ -168,7 +206,7 @@ describe("CpldClock", () => {
     expect(c.hz).toBe(25_000_000);
     expect(c.tickNs).toBe(40);
   });
-  it("handles wrap modulo 2^32 and missed seconds", () => {
+  it("handles wrap modulo 2^32 and missed seconds (host gap bounds the count)", () => {
     const c = new CpldClock();
     c.observe(0xffffff00, 0);
     c.observe((0xffffff00 + 25_000_000) >>> 0, 1000);
@@ -187,9 +225,42 @@ describe("CpldClock", () => {
     c.observe(80_000_000 + 25_000_000, 4000);
     expect(c.hz).toBe(25_000_000);
   });
+  it("a counter reset is not accepted as a long gap", () => {
+    const c = new CpldClock();
+    c.observe(0x30eafc57, 0);
+    c.observe(0x00001000, 1000); // delta 3474265001
+    expect(c.hz).toBeNull();
+  });
+  it("a clock at twice nominal is rejected", () => {
+    const c = new CpldClock();
+    c.observe(0, 0);
+    c.observe(50_000_000, 1000);
+    expect(c.hz).toBeNull();
+  });
+  it("a gap of more than 3 host seconds is not a measurement", () => {
+    const c = new CpldClock();
+    c.observe(0, 0);
+    c.observe(25_000_000, 1000);
+    expect(c.hz).toBe(25_000_000);
+    c.observe(25_000_000 + 250_000_000, 11_000);
+    expect(c.hz).toBeNull();
+    c.observe(25_000_000 + 275_000_000, 12_000);
+    expect(c.hz).toBeNull();
+    c.observe(25_000_000 + 300_000_000, 13_000);
+    expect(c.hz).toBe(25_000_000);
+  });
   it("measureCpldHz on the real 1PPS words of the LEOPARD capture", () => {
-    const words = realEventWords().map((w) => w.pps);
-    expect(measureCpldHz(words)).toBe(25_000_000);
+    const entries = parseTranscript(
+      readFileSync(
+        new URL("../../test-data/quarknet/2026-11-23-leopard-events-3min.jsonl", import.meta.url),
+        "utf8",
+      ),
+    );
+    const samples = entries.flatMap((e) => {
+      const w = e.dir === "in" ? decodeEventLine(e.text) : null;
+      return w ? [{ pps: w.pps, hostMs: e.t }] : [];
+    });
+    expect(measureCpldHz(samples)).toBe(25_000_000);
   });
 });
 
@@ -216,27 +287,34 @@ describe("eventGpsTimeMs", () => {
   });
 });
 
+describe("eventGpsTimeMs plausibility", () => {
+  it("is null when trigger - pps is 1.05 s of ticks or more", () => {
+    const ok = "0000F000 A0 00 00 00 00 00 00 00 00001000 235959.900 311225 A 08 0 +0200";
+    expect(eventGpsTimeMs(dec(ok), 25_000_000)).not.toBeNull();
+    const far = "2A000000 A0 00 00 00 00 00 00 00 00001000 235959.900 311225 A 08 0 +0200"; // ~1.1 s
+    expect(eventGpsTimeMs(dec(far), 25_000_000)).toBeNull();
+  });
+  it("is null when the 1PPS is out of tolerance (status 0x8)", () => {
+    const l = (s: string) =>
+      `0000F000 A0 00 00 00 00 00 00 00 00001000 235959.900 311225 A 08 ${s} +0200`;
+    expect(eventGpsTimeMs(dec(l("0")), 25_000_000)).not.toBeNull();
+    expect(eventGpsTimeMs(dec(l("8")), 25_000_000)).toBeNull();
+  });
+});
+
 describe("DECODER_VERSION", () => {
   it("is 1", () => {
     expect(DECODER_VERSION).toBe(1);
   });
 });
 
-function realEventWords(): EventWords[] {
-  const entries = parseTranscript(
-    readFileSync(new URL("../../test-data/quarknet/2026-11-23-leopard-events-3min.jsonl", import.meta.url), "utf8"),
-  );
-  return entries.flatMap((e) => {
-    if (e.dir !== "in") return [];
-    const w = decodeEventLine(e.text);
-    return w ? [w] : [];
-  });
-}
-
 describe("LEOPARD capture 2026-11-23", () => {
   it("decodes every event line of the LEOPARD capture", () => {
     const entries = parseTranscript(
-      readFileSync(new URL("../../test-data/quarknet/2026-11-23-leopard-events-3min.jsonl", import.meta.url), "utf8"),
+      readFileSync(
+        new URL("../../test-data/quarknet/2026-11-23-leopard-events-3min.jsonl", import.meta.url),
+        "utf8",
+      ),
     ).filter((e) => e.dir === "in");
     const sixteen = entries.filter((e) => e.text.trim().split(/\s+/).length === 16);
     expect(sixteen).toHaveLength(4334);
@@ -255,6 +333,7 @@ describe("LEOPARD capture 2026-11-23", () => {
     expect(triggers).toHaveLength(1272);
     expect(triggers.reduce((n, t) => n + t.lines, 0)).toBe(4334);
     expect(clock.hz).toBeCloseTo(25_000_000, -4);
+    expect(asm.orphanLines).toBe(0);
     // Observed on this capture: every trigger is a 2-fold coincidence of channels 0 and 1.
     const mult2 = triggers.filter((t) => t.multiplicity >= 2).length / triggers.length;
     expect(mult2).toBeGreaterThanOrEqual(0.99);

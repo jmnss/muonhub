@@ -9,11 +9,14 @@ export interface CpldClockOptions {
 }
 
 export const NOMINAL_CPLD_HZ = 25_000_000;
+/** Largest host gap (whole seconds) between distinct 1PPS words that still yields a measurement. */
+const MAX_GAP_SECONDS = 3;
 
 export class CpldClock {
   private readonly nominalHz: number;
   private readonly tolerance: number;
   private lastPps: number | null = null;
+  private lastHostMs: number | null = null;
   private consistent = 0;
   /** Consistent seconds required before a value is trusted: 1 at start, 2 after a jump. */
   private required = 1;
@@ -33,21 +36,25 @@ export class CpldClock {
   }
 
   /**
-   * `pps` is word 10 of an event line. Only changes are used; a change means one or more whole
-   * seconds elapsed (events can be sparse), so the second count is inferred from the nominal rate.
-   * The host time is not needed for the measurement.
+   * `pps` is word 10 of an event line; `hostMs` is the host receive time of that line. Only changes
+   * are used. The elapsed whole seconds come from the host clock (not from the counter itself, which
+   * would make the tolerance check vacuous): 1..MAX_GAP_SECONDS host seconds are measurable; a
+   * counter reset, a gap that is too long or a rate outside tolerance resets the measurement and
+   * requires two consistent seconds afterwards.
    */
-  observe(pps: number, _hostMs: number): void {
-    if (this.lastPps === null) {
+  observe(pps: number, hostMs: number): void {
+    if (this.lastPps === null || this.lastHostMs === null) {
       this.lastPps = pps;
+      this.lastHostMs = hostMs;
       return;
     }
     if (pps === this.lastPps) return;
     const delta = (pps - this.lastPps) >>> 0;
+    const hostSeconds = Math.round((hostMs - this.lastHostMs) / 1000);
     this.lastPps = pps;
-    const seconds = Math.max(1, Math.round(delta / this.nominalHz));
-    const hz = delta / seconds;
-    if (Math.abs(hz - this.nominalHz) > this.tolerance * this.nominalHz) {
+    this.lastHostMs = hostMs;
+    const hz = hostSeconds >= 1 && hostSeconds <= MAX_GAP_SECONDS ? delta / hostSeconds : NaN;
+    if (!(Math.abs(hz - this.nominalHz) <= this.tolerance * this.nominalHz)) {
       this.current = null;
       this.consistent = 0;
       this.required = 2;
@@ -58,9 +65,12 @@ export class CpldClock {
   }
 }
 
-/** Frequency from a series of 1PPS words, or `null` without a valid measurement. */
-export function measureCpldHz(ppsWords: readonly number[], options?: CpldClockOptions): number | null {
+/** Frequency from a series of 1PPS words with their host times, or `null` without a valid measurement. */
+export function measureCpldHz(
+  samples: readonly { pps: number; hostMs: number }[],
+  options?: CpldClockOptions,
+): number | null {
   const clock = new CpldClock(options);
-  for (const w of ppsWords) clock.observe(w, 0);
+  for (const s of samples) clock.observe(s.pps, s.hostMs);
   return clock.hz;
 }

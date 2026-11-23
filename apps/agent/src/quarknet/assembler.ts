@@ -4,6 +4,10 @@ import type { EventWords } from "./words.js";
 
 export { DECODER_VERSION };
 
+/**
+ * Edge times are undefined for one of two reasons: the CPLD clock is not yet known (the raw words
+ * are kept in `AssembledTrigger.words`), or the channel has no valid edge of that kind.
+ */
 export interface ChannelEdge {
   channel: 0 | 1 | 2 | 3;
   reNs?: number;
@@ -20,11 +24,13 @@ export interface AssembledTrigger {
   words: EventWords[];
   /** Trigger count `00000000`: the board is still initialising. */
   initialising: boolean;
+  /** Closed early because a line of the stream failed to decode (`markMalformed`). */
+  truncated: boolean;
 }
 
 const CHANNELS = [0, 1, 2, 3] as const;
 
-function build(words: EventWords[], tickNs: number | null): AssembledTrigger {
+function build(words: EventWords[], tickNs: number | null, truncated = false): AssembledTrigger {
   const first = words[0] as EventWords;
   const channels: ChannelEdge[] = [];
   for (const channel of CHANNELS) {
@@ -60,12 +66,26 @@ function build(words: EventWords[], tickNs: number | null): AssembledTrigger {
     multiplicity: channels.length,
     words,
     initialising: first.trigger === 0,
+    truncated,
   };
+}
+
+export interface TriggerAssemblerOptions {
+  /** Largest (line.trigger - first.trigger) mod 2^32 of a continuation line. Default 64 ticks. */
+  maxSpanTicks?: number;
 }
 
 export class TriggerAssembler {
   private current: EventWords[] = [];
   private currentTickNs: number | null = null;
+  private orphans: EventWords[] = [];
+  private readonly maxSpanTicks: number;
+  /** Continuation lines that belong to no open trigger (never silently dropped; see takeOrphans). */
+  orphanLines = 0;
+
+  constructor(options: TriggerAssemblerOptions = {}) {
+    this.maxSpanTicks = options.maxSpanTicks ?? 64;
+  }
 
   /** Returns the triggers completed by this line (the previous one when a new trigger starts). */
   push(w: EventWords, tickNs: number | null): AssembledTrigger[] {
@@ -75,13 +95,37 @@ export class TriggerAssembler {
       if (this.current.length > 0) done.push(build(this.current, this.currentTickNs));
       this.current = [w];
       this.currentTickNs = tickNs;
-    } else if (this.current.length > 0) {
+    } else if (
+      this.current.length > 0 &&
+      (w.trigger - (this.current[0] as EventWords).trigger) >>> 0 <= this.maxSpanTicks
+    ) {
       this.current.push(w);
       // A tick length measured while the trigger was open is the better one.
       if (tickNs !== null) this.currentTickNs = tickNs;
+    } else {
+      this.orphanLines += 1;
+      this.orphans.push(w);
     }
-    // Continuation lines with no open trigger (a capture that began mid-trigger) are dropped.
     return done;
+  }
+
+  /**
+   * The caller reports a line of the stream that failed to decode: the open trigger can no longer
+   * be trusted to be complete, so it is closed (flagged `truncated`) and later continuations
+   * become orphans instead of merging into it.
+   */
+  markMalformed(): AssembledTrigger[] {
+    if (this.current.length === 0) return [];
+    const t = build(this.current, this.currentTickNs, true);
+    this.current = [];
+    return [t];
+  }
+
+  /** Orphan lines collected since the last call. */
+  takeOrphans(): EventWords[] {
+    const o = this.orphans;
+    this.orphans = [];
+    return o;
   }
 
   flush(): AssembledTrigger[] {
