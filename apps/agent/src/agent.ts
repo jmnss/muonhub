@@ -18,7 +18,7 @@ import { recoverOpenSessions } from "./session/recovery.js";
 import { SourceSupervisor } from "./sources/supervisor.js";
 import type { SourceFactory } from "./sources/types.js";
 import { deviceLabel, type AgentStatus } from "./status.js";
-import type { LocalStore } from "./store/types.js";
+import type { LocalStore, OutboxItem } from "./store/types.js";
 import { AuthManager, type RefreshTokenSupport } from "./sync/auth.js";
 import type { CredentialStore } from "./sync/credentials.js";
 import { PARKED_ALARM_MS, Uploader } from "./sync/uploader.js";
@@ -433,6 +433,23 @@ export class Agent {
   onRawLine(fn: (line: FramedLine) => void): () => void {
     this.rawListeners.add(fn);
     return () => this.rawListeners.delete(fn);
+  }
+
+  /** The status document the daemon's surfaces serve (the daemon accepts any `DaemonAgent`). */
+  panelStatus(): AgentStatus {
+    return this.status();
+  }
+
+  /** What the panel's outbox page needs. */
+  outbox(): { parked: () => OutboxItem[]; retryAll: () => number } {
+    return {
+      parked: () => this.store.parkedItems(500),
+      retryAll: () => {
+        const n = this.store.unparkAll();
+        void this.uploader?.flushOnce();
+        return n;
+      },
+    };
   }
 
   /** Lets the panel/bridge add their state to the status without the agent knowing them. */

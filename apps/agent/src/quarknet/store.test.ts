@@ -160,4 +160,12 @@ describe("QuarkNetStore", () => {
     expect(s.latestCalibration("other")).toBeNull();
     expect(() => s.saveCalibration(cal(2), { kind: "hv", points: [] })).toThrow();
   });
+
+  it("lists the sessions that were never closed", async () => {
+    const s = await mk();
+    s.insertSession(session("a"));
+    s.insertSession(session("b"));
+    s.endSession("a", 2000, "stop");
+    expect(s.openSessions().map((x) => x.id)).toEqual(["b"]);
+  });
 });

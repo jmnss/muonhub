@@ -192,6 +192,14 @@ export class QuarkNetStore {
     });
   }
 
+  /** Sessions never closed (the agent died while they were open); the agent closes them at start. */
+  openSessions(): QnSession[] {
+    return this.db
+      .all("SELECT id FROM qn_sessions WHERE ended_at IS NULL ORDER BY started_at")
+      .map((r) => this.getSession(str(r["id"])))
+      .filter((s): s is QnSession => s !== null);
+  }
+
   insertTrigger(sessionId: string, input: StoredTrigger): void {
     const t = StoredTriggerSchema.parse(input);
     this.db.run(

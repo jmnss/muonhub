@@ -4,16 +4,36 @@
  * stop recording.
  */
 import { join } from "node:path";
-import type { Agent } from "./agent.js";
+import type { FramedLine } from "./framing/framer.js";
 import { V5Bridge } from "./bridge-v5/bridge.js";
 import type { AgentConfig } from "./config.js";
 import { RawMirror } from "./mirror/mirror.js";
 import { ControlServer } from "./panel/control.js";
 import { PanelServer } from "./panel/server.js";
 import type { SetupApi } from "./panel/setup.js";
+import type { Reporter } from "./reporter.js";
+import type { SourceSupervisor } from "./sources/supervisor.js";
+import type { AgentStatus } from "./status.js";
+import type { OutboxItem } from "./store/types.js";
+
+/**
+ * What the daemon needs from the agent it runs: the CosmicWatch `Agent` and the `QuarkNetAgent`
+ * both provide it, so the surfaces (panel, bridge, mirror, control socket) do not care which.
+ */
+export interface DaemonAgent {
+  readonly reporter: Reporter;
+  readonly supervisor: Pick<SourceSupervisor, "status" | "description" | "baud">;
+  readonly finished: Promise<void>;
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  panelStatus(): AgentStatus;
+  outbox(): { parked: () => OutboxItem[]; retryAll: () => number };
+  registerStatus(name: string, fn: () => unknown): void;
+  onRawLine(fn: (line: FramedLine) => void): () => void;
+}
 
 export interface DaemonOptions {
-  agent: Agent;
+  agent: DaemonAgent;
   config: Pick<AgentConfig, "stateDir" | "runtimeDir" | "panel" | "bridge" | "mirror">;
   panelToken: string;
   setup: SetupApi | null;
@@ -34,8 +54,12 @@ export class Daemon {
   readonly panel: PanelServer | null;
   readonly control: ControlServer | null;
 
+  /** The agent this daemon runs. */
+  readonly agent: DaemonAgent;
+
   constructor(private readonly o: DaemonOptions) {
     const { agent, config } = o;
+    this.agent = agent;
     this.mirror = config.mirror.enabled
       ? new RawMirror({
           logDir: o.mirrorLogDir === undefined ? join(config.stateDir, "raw") : o.mirrorLogDir,
@@ -63,15 +87,8 @@ export class Daemon {
           port: config.panel.port,
           token: o.panelToken,
           reporter: agent.reporter,
-          status: () => agent.status(),
-          outbox: {
-            parked: () => agent.store.parkedItems(500),
-            retryAll: () => {
-              const n = agent.store.unparkAll();
-              void agent.uploader?.flushOnce();
-              return n;
-            },
-          },
+          status: () => agent.panelStatus(),
+          outbox: agent.outbox(),
           setup: o.setup,
           ...(o.panelFd === undefined ? {} : { listenFd: o.panelFd }),
           ...(o.panelFailDelayMs === undefined ? {} : { failDelayMs: o.panelFailDelayMs }),
@@ -85,7 +102,7 @@ export class Daemon {
         ? null
         : new ControlServer({
             path: controlPath,
-            status: () => agent.status(),
+            status: () => agent.panelStatus(),
             reporter: agent.reporter,
           });
     if (this.bridge !== null) {

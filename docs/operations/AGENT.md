@@ -50,6 +50,35 @@ start; unknown keys are rejected). The device type is one of the built-in ones (
 `cosmicwatch-v3x`, `cosmicwatch-v2`). Baud rate comes from the device type (9600) unless `source.baud`
 is set.
 
+## QuarkNet CRMD 6000 (spec 0093)
+
+Set `"deviceType": "quarknet-6000"` and a `quarknet` block. Everything in it is optional; a value
+left out is read back from the board at session start and kept (session origin `default`), never
+invented. The LEOPARD station has channels 0 and 1 connected and a 2-fold coincidence, which differs
+from the board's power-up state (`C0=17`, channels 0, 1, 2):
+
+```json
+{
+  "deviceType": "quarknet-6000",
+  "source": { "kind": "serial", "path": "/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0" },
+  "quarknet": {
+    "activeChannels": [0, 1],
+    "fold": 2,
+    "thresholdsMv": { "0": 650, "1": 925 },
+    "statusIntervalMin": 1,
+    "maintenanceMode": false
+  }
+}
+```
+
+`fold` 2 with channels 0 and 1 is sent as `WC 00 13`; `gateTicks` counts 10 ns register units. The
+agent sends `CD`, the read-only queries (`startupQueries`, default `DG DC DT DS BA TH TI V1 TL`), `TL`
+per active channel, `WC 00`, the gate, `ST 3 <n>`, reads `DC`/`TL` back, and only then `CE`. A
+timeout, a `Syntax Err?` or a read-back that disagrees stops the sequence: counting is not enabled,
+the status shows `quarknet.lastError`, the event log gets an error row, and the agent retries with
+backoff. Every reconnect, board reset or configuration change is a new session. Cloud sync is not
+wired for this device type yet; everything is stored in `agent.db` (`qn_*` tables and the raw layer).
+
 ## First-time setup (sign in, station, device, stream)
 
 ```bash

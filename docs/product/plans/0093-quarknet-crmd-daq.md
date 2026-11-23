@@ -414,7 +414,7 @@ expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
   - `QnStatus`: connection, session id and purpose, config, clock `hz`, GPS valid/satellites,
     last minute, last scalers, last error.
 
-- [ ] **Step 1: Failing tests** against the virtual board (CA4): start sends exactly the FR1
+- [x] **Step 1: Failing tests** against the virtual board (CA4): start sends exactly the FR1
       sequence in order (`CD`, queries, `TL` per active channel, `WC 00 13`, gate, `ST 3 1`, `CE`).
       Raw lines are stored in both directions (outgoing flagged). Triggers, scaler intervals and
       complete minutes are stored; partial minutes discarded. `replug starts a new session and
@@ -423,10 +423,16 @@ expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
       times out on `DC` → no `CE` sent, status `lastError` set, event logged. `reconfigure` ends
       the session and starts one with the new config. `console("ST 3 5")` → new session.
       `console("DS")` → same session.
-- [ ] **Step 2:** FAIL. **Step 3:** implement. On connect: read back the board's current config
+- [x] **Step 2:** FAIL. **Step 3:** implement. On connect: read back the board's current config
       (origin `default`) when no calibration exists, else apply `latestCalibration`.
       **Step 4:** PASS; the whole agent suite is still green.
-- [ ] **Step 5:** commit `feat(agent): QuarkNet agent runtime`.
+- [x] **Step 5:** commit `feat(agent): QuarkNet agent runtime`.
+      _Note 2026-11-23:_ adjusted to the real board: start sequence is `CD`, queries (`DG DC DT DS BA TH
+      TI V1 TL`, configurable), `TL` per active channel, `WC 00 <xy>`, gate, `ST 3 <n>`, read-back
+      (`DC`, `TL`), `CE`. A read-back that disagrees is an error (`quarknet-config-mismatch`). Config
+      precedence: `reconfigure` override, else agent config over the board's read-back, with a
+      calibration's `thresholdCh<n>Mv` on top. A console command that is not a query ends the session
+      and the new one adopts the board's read-back. `Daemon` takes a `DaemonAgent` interface.
 
 ### Task 9: Physics: accidentals and the expected band
 

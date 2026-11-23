@@ -6,7 +6,14 @@ import { v2 as dp } from "@muonhub/data-provider";
 import { MUONHUB_VERSION, v2 } from "@muonhub/shared";
 import { Agent } from "./agent.js";
 import { createSystemClockProbe } from "./clock/clock.js";
-import { BindingSchema, loadConfig, type AgentConfig, type Binding } from "./config.js";
+import {
+  BindingSchema,
+  loadConfig,
+  QUARKNET_DEVICE_TYPE_ID,
+  QuarkNetConfigSchema,
+  type AgentConfig,
+  type Binding,
+} from "./config.js";
 import { Daemon } from "./daemon.js";
 import { createStatfsProbe } from "./disk.js";
 import { createLogger } from "./log.js";
@@ -18,7 +25,16 @@ import { Reporter } from "./reporter.js";
 import { createSerialFactory } from "./sources/serial.js";
 import { createVirtualFactory } from "./sources/virtual.js";
 import type { SourceFactory } from "./sources/types.js";
-import { openLocalStore } from "./store/sqlite.js";
+import {
+  createSqliteStore,
+  openBetterSqlite,
+  openLocalStore,
+  openNodeSqlite,
+} from "./store/sqlite.js";
+import { QuarkNetAgent } from "./quarknet/agent.js";
+import { QUARKNET_6000 } from "./quarknet/device-type.js";
+import { QuarkNetStore } from "./quarknet/store.js";
+import { createVirtualQuarkNet } from "@muonhub/simulator";
 import type { RefreshTokenSupport } from "./sync/auth.js";
 import { createFileCredentialStore } from "./sync/credentials.js";
 
@@ -45,6 +61,9 @@ export async function buildDaemon(
   const logger = createLogger({ level: config.logLevel });
   const reporter = new Reporter(logger);
   const binding = loadBinding(config);
+  if ((binding?.deviceTypeId ?? config.deviceType) === QUARKNET_DEVICE_TYPE_ID) {
+    return { daemon: await buildQuarkNetDaemon(config, reporter), config };
+  }
   const deviceType = builtinDeviceType(
     binding?.deviceTypeId ?? config.deviceType,
     v2.BUILTIN_DEVICE_TYPES,
@@ -133,4 +152,59 @@ export async function buildDaemon(
     panelFd: adoptListenFd(),
   });
   return { daemon, config };
+}
+
+/**
+ * The QuarkNet CRMD 6000 path (spec 0093): its own agent, the same surfaces. Cloud sync is not
+ * wired for this device type yet (the shared device-type contract is unchanged), so there is no
+ * provider, setup wizard or uploader: everything is recorded locally.
+ */
+async function buildQuarkNetDaemon(config: AgentConfig, reporter: Reporter): Promise<Daemon> {
+  const dbPath = stateFile(config, "agent.db");
+  const driver =
+    config.storage.driver === "better-sqlite3"
+      ? openBetterSqlite(dbPath)
+      : await openNodeSqlite(dbPath);
+  const localStore = createSqliteStore(driver);
+  const store = new QuarkNetStore(driver);
+  const binding = loadBinding(config);
+  const factory: SourceFactory =
+    config.source.kind === "serial"
+      ? createSerialFactory({
+          path: config.source.path,
+          baud: config.source.baud ?? QUARKNET_6000.transport.baud,
+        })
+      : {
+          description: "virtual QuarkNet board",
+          baud: null,
+          reconnect: false,
+          open: () =>
+            Promise.resolve(
+              createVirtualQuarkNet({
+                seed: config.source.kind === "virtual" ? (config.source.seed ?? 1) : 1,
+                nowMs: Date.now,
+                ...(config.source.kind === "virtual" && config.source.speed !== undefined
+                  ? { speed: config.source.speed }
+                  : {}),
+              }),
+            ),
+        };
+  const agent = new QuarkNetAgent({
+    version: AGENT_VERSION,
+    deviceId: binding?.deviceId ?? "quarknet",
+    localStore,
+    store,
+    reporter,
+    factory,
+    config: config.quarknet ?? QuarkNetConfigSchema.parse({}),
+    silenceWindowMs: config.silenceWindowSec * 1000,
+    synthetic: config.source.kind === "virtual",
+  });
+  return new Daemon({
+    agent,
+    config,
+    panelToken: loadOrCreatePanelToken(stateFile(config, "panel-token")),
+    setup: null,
+    panelFd: adoptListenFd(),
+  });
 }

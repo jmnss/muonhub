@@ -59,6 +59,8 @@ export interface AgentStatus {
   conditions: Condition[];
   panel: { enabled: boolean; state: string };
   bridge: { enabled: boolean; state: string; clients: number };
+  /** QuarkNet detail (`QnStatus`), present only for the QuarkNet device type. */
+  quarknet?: unknown;
 }
 
 export function deviceLabel(state: string): DeviceLabel {

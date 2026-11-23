@@ -8,6 +8,7 @@
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { v2 } from "@muonhub/shared";
+import { classifyCommand, validateConsoleLine } from "./quarknet/commands.js";
 
 const Port = z.number().int().min(1).max(65535);
 
@@ -55,11 +56,74 @@ export const DEFAULT_BRIDGE_ORIGINS: readonly string[] = [
   "https://munhub-1.firebaseapp.com",
 ];
 
+/** Device-type id of the QuarkNet CRMD 6000 (a local constant, not in `v2.BUILTIN_DEVICE_TYPES`). */
+export const QUARKNET_DEVICE_TYPE_ID = "quarknet-6000";
+
+const ThresholdMv = z.number().int().min(0).max(4095);
+
+/**
+ * QuarkNet CRMD 6000 settings (spec 0093), read only when `deviceType` is `quarknet-6000`.
+ * Everything is optional: a field left out is taken from the board's own read-back at session
+ * start (origin `default`), never invented. Example for the LEOPARD station (channels 0 and 1
+ * connected, 2-fold coincidence; the board powers up with channels 0, 1, 2 enabled, `C0=17`):
+ *
+ *     "deviceType": "quarknet-6000",
+ *     "source": { "kind": "serial", "path": "/dev/serial/by-id/usb-Silicon_Labs_CP2102_...-port0" },
+ *     "quarknet": { "activeChannels": [0, 1], "fold": 2, "thresholdsMv": { "0": 650, "1": 925 } }
+ *
+ * `fold` 2 with channels 0 and 1 is sent as `WC 00 13`. `gateTicks` counts the 10 ns register
+ * units (10 = 100 ns). `startupQueries` replaces the read-only queries sent after `CD`.
+ */
+export const QuarkNetConfigSchema = z
+  .strictObject({
+    activeChannels: z.array(z.number().int().min(0).max(3)).min(1).max(4).optional(),
+    fold: z.number().int().min(1).max(4).optional(),
+    gateTicks: z.number().int().min(1).max(0xffff).optional(),
+    thresholdsMv: z
+      .strictObject({
+        "0": ThresholdMv.optional(),
+        "1": ThresholdMv.optional(),
+        "2": ThresholdMv.optional(),
+        "3": ThresholdMv.optional(),
+      })
+      .optional(),
+    /** `ST 3 <n>`: a status and scaler line every n minutes (never off: it is also the liveness signal). */
+    statusIntervalMin: z.number().int().min(1).max(1440).default(1),
+    /** Shows the free-form command console in the local panel (the CLI console is always there). */
+    maintenanceMode: z.boolean().default(false),
+    /** Read-only queries sent after `CD` at every session start and end. */
+    startupQueries: z
+      .array(
+        z
+          .string()
+          .refine(
+            (q) => validateConsoleLine(q).ok && classifyCommand(q) === "query",
+            "must be a read-only query such as DG, DC, TL",
+          ),
+      )
+      .max(32)
+      .optional(),
+  })
+  .superRefine((q, ctx) => {
+    const ch = q.activeChannels;
+    if (ch !== undefined && new Set(ch).size !== ch.length) {
+      ctx.addIssue({ code: "custom", path: ["activeChannels"], message: "duplicate channel" });
+    }
+    if (ch !== undefined && q.fold !== undefined && q.fold > ch.length) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["fold"],
+        message: "fold cannot exceed the number of active channels",
+      });
+    }
+  });
+export type QuarkNetConfig = z.infer<typeof QuarkNetConfigSchema>;
+
 export const AgentConfigSchema = z.strictObject({
   stateDir: z.string().min(1).default("/var/lib/muonhub"),
   runtimeDir: z.string().min(1).default("/run/muonhub"),
   logLevel: z.enum(["debug", "info", "warn", "error"]).default("info"),
-  /** Built-in device type id (`cosmicwatch-v2`, `cosmicwatch-v3x`, `munra`). */
+  /** Built-in device type id (`cosmicwatch-v2`, `cosmicwatch-v3x`, `munra`) or `quarknet-6000`. */
   deviceType: z.string().min(1).default("munra"),
   source: SourceConfigSchema,
   /** Silence window in seconds before "device silent" (default 120, derived from the rate). */
@@ -73,6 +137,8 @@ export const AgentConfigSchema = z.strictObject({
     })
     .optional(),
   firebase: FirebaseConfigSchema.optional(),
+  /** QuarkNet CRMD 6000 settings (only with `deviceType: "quarknet-6000"`). */
+  quarknet: QuarkNetConfigSchema.optional(),
   panel: z
     .strictObject({ enabled: z.boolean().default(true), port: Port.default(8787) })
     .prefault({}),
@@ -108,6 +174,11 @@ export function parseConfig(raw: unknown): AgentConfig {
   }
   if (parsed.data.disk.floorBytes >= parsed.data.disk.lowBytes) {
     throw new Error("invalid agent configuration: disk.floorBytes must be below disk.lowBytes");
+  }
+  if (parsed.data.quarknet !== undefined && parsed.data.deviceType !== QUARKNET_DEVICE_TYPE_ID) {
+    throw new Error(
+      `invalid agent configuration: "quarknet" settings need deviceType "${QUARKNET_DEVICE_TYPE_ID}"`,
+    );
   }
   return parsed.data;
 }
