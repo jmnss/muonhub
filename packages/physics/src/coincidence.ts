@@ -17,7 +17,8 @@ export function gateWidthSeconds(gateNs: number): number {
 
 /**
  * Rate of accidental (chance) coincidences between two independent channels:
- * R_acc = 2·τ·R₀·R₁, with τ the coincidence window (gate width) in seconds and R in 1/s.
+ * R_acc = 2·τ·R₀·R₁, with R in 1/s. τ = resolving time: half-width of the |Δt| acceptance;
+ * equals the gate width W when the first hit opens a gate of width W. Total window 2τ.
  * The result is in 1/s. Valid when R·τ ≪ 1.
  */
 export function accidentalRate(r0PerS: number, r1PerS: number, tauS: number): number {

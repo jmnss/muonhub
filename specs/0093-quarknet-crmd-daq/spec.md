@@ -191,13 +191,23 @@ command the assistant sends appears in a visible log, so users can learn what is
   reasoning shown. The user accepts or overrides it. *(The plateau-detection rule is the
   builder's choice; it must be deterministic, tested on simulated curves, and explainable in one
   sentence on screen.)*
-- **Accidental coincidences:** for a 2-fold setup, R_acc ≈ 2·τ·R₀·R₁, with τ the gate width in
-  seconds (gate ticks × the **measured** tick length from FR2). It is shown next to the measured
-  coincidence rate, and it is not available until the clock has been measured.
+- **Accidental coincidences:** for a 2-fold setup, R_acc ≈ 2·τ·R₀·R₁, with τ the resolving
+  half-window, equal to the gate width W (first hit opens a gate of width W; total window 2τ).
+  W comes from the gate-width registers at **10 ns per count**, not the 40 ns tick and not the
+  60 ns capture window (`GateWidth − PipeLineDelay`); reconcile with SERIAL-FORMATS §6. With more
+  than two enabled channels the sum is over enabled channel pairs, 2τ·Σ_(i<j) R_i R_j. It is shown
+  next to the measured coincidence rate, never subtracted from raw counts (ADR-006).
+  *(amended 2026-11-23 after physicist review)*
 - **Consistency check against expectation:** the user enters paddle area and stacking separation.
-  Pressure comes from the board's sensor. The assistant shows the expected coincidence rate as a
-  **band** with its assumptions spelled out, next to the measured rate ±√N, and says "consistent"
-  or "not consistent within the uncertainty", never "correct". The expectation model is a pure,
+  Pressure comes, in this order, from (1) a user-entered reference
+  pressure or the station long-term mean, (2) a user-entered altitude through the standard
+  atmosphere P = 1013.25·(1 − 2.25577e-5·h)^5.25588, (3) the board's sensor only once marked
+  calibrated; the source of P is shown, and ±10 hPa goes into the band. *(amended 2026-11-23 after
+  physicist review)* The assistant shows the expected coincidence rate as a
+  **band** with its assumptions spelled out, next to the measured rate with its coverage (k = 2,
+  printed; Garwood Poisson limits for N < 20; T is the live time), and says "consistent"
+  or "not consistent within the uncertainty", never "correct". *(amended 2026-11-23 after physicist
+  review)* The verdict stays disabled until the foundation's open items O1 and O2 are closed. The expectation model is a pure,
   tested function in `packages/physics`. The foundation document has no acceptance model for two
   stacked paddles at a given separation yet, so T5 first **amends
   `docs/science/THEORETICAL-FOUNDATION.md` §7** and gets it through the `physicist` review. Only

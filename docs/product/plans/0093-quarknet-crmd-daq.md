@@ -448,6 +448,7 @@ expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
       (flux model, cos²θ, altitude scaling from pressure), with its uncertainty and stated
       assumptions. Dispatch the `physicist` subagent on it. Apply its findings. **This gates Steps
       4–5 only.**
+      *Log (2026-11-23): physicist VETO applied; open items O1/O2 gate Steps 4–5.*
 - [ ] **Step 4:** tests from the amended §7 worked example(s) (exact numbers from the document),
       plus `coincidenceConsistency` at the band edges ± 1σ. FAIL → implement → PASS.
 - [ ] **Step 5:** commit `feat(physics): expected coincidence band for stacked paddles`.
