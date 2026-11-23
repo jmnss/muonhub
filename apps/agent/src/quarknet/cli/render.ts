@@ -114,6 +114,9 @@ export function renderScalerPoint(p: PlateauPoint): string {
       : `Expected accidental coincidences (2 tau sum R_i R_j): ${p.accidentalPerMin.toFixed(3)} per minute`,
   );
   out.push(
+    `Interval used for the rates (${p.interval.source === "cpld" ? "board clock" : "host clock"}): ${p.seconds.toFixed(2)} s`,
+  );
+  out.push(
     `Interval by host time (RB to the last DS reply): ${p.interval.hostSeconds.toFixed(2)} s`,
   );
   out.push(

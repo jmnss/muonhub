@@ -58,9 +58,12 @@ plan: `specs/0093-quarknet-crmd-daq/spec.md`, `docs/product/plans/0093-quarknet-
 
 ## Open items
 
-- **HV calibration** of Ch0 and Ch1 in progress by the contributor, with the built CLI.
-- **Clock source for point intervals** (host time or the CPLD S5 counter): question pending to the
-  contributor. Both are printed today.
+- **HV calibration.** Ch1 against reference Ch0, 0.70-0.88 V: coincidences still rising (about
+  48 % across the scan), no plateau yet; saved version 1 (0.735 V, manual) is provisional and must
+  not be applied. To do: Ch1 from 0.85 to 1.2 V, then Ch0 against Ch1 over 0.5-1.5 V.
+- **Clock source for point intervals:** decided by the contributor — the board's CPLD S5 clock is
+  primary, host time the cross-check; the host time is used only past the 171.8 s wrap or without
+  a valid S5.
 - **Consistency verdict** (O1, O2 of THEORETICAL-FOUNDATION §7.1), and plan Task 9 steps 4-5.
 - **24 h validation** at LEOPARD on a lab PC, with one USB replug and one restart.
 - **≥ 60 min capture** with `ST` reports (CA0).

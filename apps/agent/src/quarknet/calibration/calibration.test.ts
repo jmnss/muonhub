@@ -587,7 +587,7 @@ describe("high-voltage plateau against the virtual board", () => {
 });
 
 describe("interval measurement", () => {
-  it("uses host time and cross-checks with the board's CPLD time (S5)", async () => {
+  it("uses the board's CPLD time (S5) and cross-checks it with host time", async () => {
     const r = await startedRig();
     const session = createHvPlateauSession(r.agent, {
       channel: 0,
@@ -598,7 +598,8 @@ describe("interval measurement", () => {
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     const { interval } = out.point;
-    expect(interval.method).toMatch(/host/i);
+    expect(interval.method).toMatch(/CPLD/);
+    expect(interval.source).toBe("cpld");
     expect(interval.hostSeconds).toBeGreaterThanOrEqual(60);
     expect(interval.hostSeconds).toBeLessThan(62);
     expect(interval.cpldSeconds).toBeDefined();
@@ -606,16 +607,17 @@ describe("interval measurement", () => {
       Math.abs((interval.cpldSeconds ?? 0) - interval.hostSeconds) / interval.hostSeconds,
     ).toBeLessThan(0.01);
     expect(out.point.warnings).toEqual([]);
-    expect(out.point.seconds).toBe(interval.hostSeconds);
-    expect(out.point.ratePerMin).toBeCloseTo(
-      (out.point.coincidences * 60) / interval.hostSeconds,
+    // the board's time between the DS replies plus the short host-timed RB -> first DS part
+    expect(out.point.seconds).toBeCloseTo(
+      (interval.cpldSeconds ?? 0) + (interval.leadSeconds ?? NaN),
       9,
     );
+    expect(out.point.ratePerMin).toBeCloseTo((out.point.coincidences * 60) / out.point.seconds, 9);
     await r.drive(session.stop());
     await r.stop();
   }, 120_000);
 
-  it("warns and prefers host time when the CPLD interval disagrees by more than 1 %", async () => {
+  it("warns but keeps the board's time when it disagrees with host time by more than 1 %", async () => {
     const r = await startedRig({ cpldHz: 25.5e6 }); // board clock 2 % fast
     const session = createHvPlateauSession(r.agent, {
       channel: 0,
@@ -626,7 +628,26 @@ describe("interval measurement", () => {
     expect(out.ok).toBe(true);
     if (!out.ok) return;
     expect(out.point.warnings.join(" ")).toMatch(/CPLD/);
+    expect(out.point.interval.source).toBe("cpld");
+    expect(out.point.seconds).not.toBe(out.point.interval.hostSeconds);
+    await r.drive(session.stop());
+    await r.stop();
+  }, 120_000);
+
+  it("falls back to host time, with a warning, for a point longer than the CPLD wrap", async () => {
+    const r = await startedRig();
+    const session = createHvPlateauSession(r.agent, {
+      channel: 0,
+      referenceChannel: 1,
+      seconds: 180,
+    });
+    const out = await r.drive(session.measure(0.85), 600_000, 100);
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.point.interval.source).toBe("host");
+    expect(out.point.interval.method).toMatch(/host/i);
     expect(out.point.seconds).toBe(out.point.interval.hostSeconds);
+    expect(out.point.warnings.join(" ")).toMatch(/wraps/);
     await r.drive(session.stop());
     await r.stop();
   }, 120_000);

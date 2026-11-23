@@ -124,7 +124,7 @@ LEOPARD board on a workstation (save as `~/muonhub-qn.json`, use `--config ~/muo
 | `quarknet status` | session and purpose, channels, fold, thresholds, gate, clock Hz, GPS, last scaler line with rates ± sqrt(N)/T, last error, gaps/late/orphans |
 | `quarknet console` | interactive prompt; one line at a time, printable ASCII, at most 64 characters, no CR/LF. Queries stay in the session; any other command prints `(new session: ...)`. `exit` or Ctrl-D leaves |
 | `quarknet console --send "DS" --send "TL"` | the same, non-interactive |
-| `quarknet scalers [--seconds 60]` | one `RB` ... `DS` measurement: hex and decimal counts, rate per minute ± sigma, expected accidentals, host interval and the CPLD S5 cross-check |
+| `quarknet scalers [--seconds 60]` | one `RB` ... `DS` measurement: hex and decimal counts, rate per minute ± sigma, expected accidentals, the interval by the board's CPLD S5 clock (used for the rates) and the host-time cross-check |
 | `quarknet calibrate threshold --channel N --from MV --to MV --step MV [--seconds 10]` | threshold scan, each point live, table and text plot at the end. Ctrl-C aborts and restores the configuration |
 | `quarknet calibrate hv --channel N --reference M [--seconds 120]` | guided plateau: you type the voltage read at the power distribution box (`0.85`, `0,85`, `850 mV`); `u` undoes the last point, `d` finishes; accept the suggestion, override with your voltage, or discard. Saves a versioned calibration |
 | `quarknet calibrations [--apply VERSION]` | list stored calibrations, or apply one's thresholds (starts a new session; HV values are reminders: set them by hand) |

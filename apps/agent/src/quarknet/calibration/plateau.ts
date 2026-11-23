@@ -36,7 +36,7 @@
 /** One measurement point of a threshold scan (x in mV) or a high-voltage plateau (x in V). */
 export interface PlateauPoint {
   x: number;
-  /** Measured interval in seconds (host time, see `interval`). */
+  /** Measured interval in seconds: the board's time when available (see `interval.source`). */
   seconds: number;
   /** The interval that was asked for. */
   requestedSeconds: number;
@@ -55,6 +55,14 @@ export interface PlateauPoint {
     hostSeconds: number;
     /** Board CPLD time difference at 25 MHz; absent when it was not valid or not usable. */
     cpldSeconds?: number;
+    /** Host time from just before `RB` to the first `DS` reply, added to `cpldSeconds`. */
+    leadSeconds?: number;
+    /**
+     * Which clock `seconds` comes from. `cpld`: `cpldSeconds + leadSeconds`; `host`: `hostSeconds`
+     * (no usable S5, or a point longer than the counter's wrap). Absent in points saved before
+     * 2026-11-24, which used host time.
+     */
+    source?: "cpld" | "host";
     method: string;
   };
   warnings: string[];

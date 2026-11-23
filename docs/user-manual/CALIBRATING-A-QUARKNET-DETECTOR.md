@@ -168,8 +168,10 @@ counter. Columns:
 - **Expected accidental coincidences**: the rate of chance coincidences, calculated from the
   singles rates and the board's window. It is shown **next to** the measured coincidence rate. It
   is **never subtracted** from the data.
-- **Interval**: the time of the measurement, by the computer clock and by the board's own counter
-  (a cross-check).
+- **Interval**: the time of the measurement. The rates use the **board's own clock** (its 25 MHz
+  counter), and the computer clock is shown next to it as a cross-check. A point longer than
+  171.8 s, or one where the board's counter is not available, falls back to the computer clock with
+  a warning.
 - **Warning** lines: read them. They say, for example, that the time and the board's counter
   disagree.
 

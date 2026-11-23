@@ -9,13 +9,14 @@
  *     DS            first read: S5 (CPLD time) at the start of the cross-check
  *     ... wait `seconds` ...
  *     DS            counts since the reset, S5 again
- * The interval is the HOST time from just before `RB` is sent to the arrival of the last `DS` reply
- * (the GPS is not locked at LEOPARD, so there is no better reference). The board's own interval,
- * (S5 end - S5 start) mod 2^32 at 25 MHz, is measured between the two `DS` replies, reported next to
- * it and compared with the host time over the same two instants. When they disagree by more than
- * 1 % a warning is recorded and the host time is still the one used for the rates. The CPLD
- * counter wraps every 171.8 s, so the cross-check is skipped (not guessed) for points longer than
- * that. Rates are per minute, sigma = sqrt(N) / T.
+ * The interval is the BOARD's time (maintainer's decision, 2026-11-23): (S5 end - S5 start) mod
+ * 2^32 at 25 MHz between the two `DS` replies, plus the short stretch from just before `RB` to the
+ * first `DS` reply, which the board does not time and the host does (a few hundred ms; the counts
+ * start at `RB`). The host time over the same two `DS` replies is the cross-check: when they
+ * disagree by more than 1 % a warning is recorded and the board's time is still used. The CPLD
+ * counter wraps every 171.8 s, so for longer points, or without a valid S5, the interval falls back
+ * to the host time from `RB` to the last `DS` reply, with a warning (never guessed). Rates are per
+ * minute, sigma = sqrt(N) / T.
  *
  * ## Discarded points
  * A point is discarded, reported, and never plotted when, while it ran: the session ended or a
@@ -59,7 +60,9 @@ export const INTERVAL_TOLERANCE = 0.01;
 export const CALIBRATION_STATUS_INTERVAL_MIN = 255;
 export const DEFAULT_HV_SECONDS = 120;
 export const MAX_SCAN_POINTS = 500;
-const INTERVAL_METHOD = "host time from RB to DS reply (CPLD S5 cross-check)";
+const METHOD_CPLD =
+  "board CPLD S5 time between the DS replies plus host time from RB to the first DS reply (host time cross-check)";
+const METHOD_HOST = "host time from RB to the last DS reply (board CPLD time not usable)";
 
 export class PointDiscardedError extends Error {
   constructor(
@@ -204,26 +207,32 @@ function buildPoint(
   if (!(hostSeconds > 0)) throw new PointDiscardedError(x, "the host clock did not advance");
   const warnings: string[] = [];
   let cpldSeconds: number | undefined;
+  const leadSeconds = (hostFirstDs - hostStart) / 1000;
   if (last.cpldTime !== undefined && first?.cpldTime !== undefined) {
     const between = (hostEnd - hostFirstDs) / 1000;
     if (between > CPLD_WRAP_S * 0.99) {
       warnings.push(
-        `CPLD time cross-check skipped: the 32-bit counter wraps every ${CPLD_WRAP_S.toFixed(1)} s`,
+        `the board's CPLD time is not used: its 32-bit counter wraps every ${CPLD_WRAP_S.toFixed(1)} s; the interval is the host time`,
       );
     } else {
       const ticks = (((last.cpldTime - first.cpldTime) % 2 ** 32) + 2 ** 32) % 2 ** 32;
       cpldSeconds = ticks / CPLD_HZ;
-      if (Math.abs(cpldSeconds - between) / between > INTERVAL_TOLERANCE) {
+      if (!(cpldSeconds > 0)) {
+        warnings.push("the board's CPLD time did not advance; the interval is the host time");
+        cpldSeconds = undefined;
+      } else if (Math.abs(cpldSeconds - between) / between > INTERVAL_TOLERANCE) {
         warnings.push(
           `CPLD interval ${cpldSeconds.toFixed(2)} s and host interval ${between.toFixed(2)} s ` +
-            `disagree by more than ${String(INTERVAL_TOLERANCE * 100)} %; the host time is used`,
+            `disagree by more than ${String(INTERVAL_TOLERANCE * 100)} %; the board's time is used`,
         );
       }
     }
   } else {
     warnings.push("CPLD time (S5) was not available; the interval is the host time only");
   }
-  const minutes = hostSeconds / 60;
+  const useCpld = cpldSeconds !== undefined && leadSeconds >= 0;
+  const seconds = useCpld ? (cpldSeconds as number) + leadSeconds : hostSeconds;
+  const minutes = seconds / 60;
   const singles = [0, 1, 2, 3].map((i) => last.s[i] ?? 0);
   const coincidences = last.s[4] ?? 0;
   const singlesPerMin = singles.map((n) => n / minutes);
@@ -241,7 +250,7 @@ function buildPoint(
   }
   return {
     x,
-    seconds: hostSeconds,
+    seconds,
     requestedSeconds: requested,
     singles,
     coincidences,
@@ -253,7 +262,9 @@ function buildPoint(
     interval: {
       hostSeconds,
       ...(cpldSeconds === undefined ? {} : { cpldSeconds }),
-      method: INTERVAL_METHOD,
+      ...(useCpld ? { leadSeconds } : {}),
+      source: useCpld ? "cpld" : "host",
+      method: useCpld ? METHOD_CPLD : METHOD_HOST,
     },
     warnings,
   };
