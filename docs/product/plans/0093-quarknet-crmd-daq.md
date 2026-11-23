@@ -148,7 +148,7 @@ A virtual board in `packages/simulator` makes everything testable without hardwa
       while the daemon holds the port.
 - [x] **Step 4:** tests pass; `pnpm --filter @muonhub/agent typecheck` green.
 - [x] **Step 5:** commit `feat(agent): capture can send commands and save a transcript`.
-- [ ] **Step 6 (contributor, with hardware):** on Windows, `usbipd list`, then
+- [x] **Step 6 (contributor, with hardware):** on Windows, `usbipd list`, then
       `usbipd bind --busid <id>` and `usbipd attach --wsl --busid <id>`. In WSL `ls
       /dev/serial/by-id/` shows the board. Run:
       `muonhub-agent capture --port /dev/serial/by-id/<board> --baud 115200 --transcript
@@ -159,12 +159,16 @@ A virtual board in `packages/simulator` makes everything testable without hardwa
       lines. **Note:** `TL 4 300` and `WC 00 13` change the board's live settings (not its saved
       memory). The contributor confirms the lab's current values first (`DC`/`DT` replies) and
       restores them afterwards if they differ.
-- [ ] **Step 7:** write `SERIAL-FORMATS.md` §6 from the capture only: echo behaviour, response
+- [x] **Step 7:** write `SERIAL-FORMATS.md` §6 from the capture only: echo behaviour, response
       terminators, the exact text of each response, observed multi-line triggers, and the CPLD
       frequency computed from consecutive 1PPS words (Task 3's `measureCpldHz` can be run on the
       fixture once it exists. Until then, record the raw word values). Mark everything else
       unverified.
-- [ ] **Step 8:** commit `test(agent): LEOPARD QuarkNet capture fixtures and format notes`.
+- [x] **Step 8:** commit `test(agent): LEOPARD QuarkNet capture fixtures and format notes`.
+      _Log 2026-11-23:_ captured in short runs instead of one 70-minute run, without changing the
+      board's setup (`TL`/`WC` not sent): queries, help pages, a 60 s `RB`/`DS` rate, 3 min of `CE`.
+      Commands end with CR only (`--eol`, default CR). Coordinates zeroed in the fixture. A
+      ≥ 60-minute capture with `ST` reports is still to do (validation, Task 12).
 
 ### Task 2: Commands (pure)
 
