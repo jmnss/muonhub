@@ -229,7 +229,14 @@ describe("runThreshold", () => {
           discarded: [],
           stopped: "completed",
           restore: { ok: true },
-          suggestion: null,
+          suggestion: {
+            x: null,
+            reason: "no clear noise kink",
+            kinkMv: null,
+            uncertainty: null,
+            slopes: null,
+            warnings: [],
+          },
         });
       },
       abort: () => Promise.resolve(false),

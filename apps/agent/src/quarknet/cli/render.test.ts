@@ -9,6 +9,7 @@ import {
   renderScalerPoint,
   renderStatus,
   renderSuggestion,
+  renderThresholdSuggestion,
 } from "./render.js";
 
 function status(over: Partial<QnStatus> = {}): QnStatus {
@@ -206,6 +207,31 @@ describe("renderHvInstructions / renderSuggestion / renderCalibrations", () => {
     expect(t).toContain("channel 1");
     expect(t).toContain("channel 0");
     expect(t).toContain("120 s");
+  });
+
+  it("renders a threshold suggestion with its warnings, or the no-kink advice", () => {
+    const none = renderThresholdSuggestion({
+      x: null,
+      reason: "The singles curve shows no clear noise kink: keep 300 mV.",
+      kinkMv: null,
+      uncertainty: null,
+      slopes: null,
+      warnings: [],
+    });
+    expect(none).toContain("No threshold suggestion");
+    expect(none).toContain("no clear noise kink");
+    expect(none).not.toContain("plateau");
+    const some = renderThresholdSuggestion({
+      x: 600,
+      reason: "kink at 500 mV",
+      kinkMv: 500,
+      uncertainty: 50,
+      slopes: { steepPerMv: -0.01, shallowPerMv: -0.001 },
+      warnings: ["efficiency loss"],
+    });
+    expect(some).toContain("Suggested threshold: 600 mV");
+    expect(some).toContain("kink at 500 mV");
+    expect(some).toContain("warning: efficiency loss");
   });
 
   it("shows the suggestion with its reason, or says there is none yet", () => {

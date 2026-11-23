@@ -6,6 +6,7 @@ import type { v2 } from "@muonhub/shared";
 import type { QnStatus } from "../agent.js";
 import { parseVoltageInput, HV_RANGE_V } from "../calibration/input.js";
 import type { OperatingPoint, PlateauPoint } from "../calibration/plateau.js";
+import type { ThresholdSuggestion } from "../calibration/threshold.js";
 import type { ConsoleResult } from "../ops.js";
 import type { QnResponse } from "../responses.js";
 
@@ -203,6 +204,18 @@ export function renderSuggestion(op: OperatingPoint | null, unit: string): strin
     `Suggested operating point: ${r(op.x)} ${unit} (resolution ± ${r(op.uncertainty)} ${unit}).\n` +
     `Why: ${op.reason}`
   );
+}
+
+/** A threshold scan's suggestion (the singles noise kink, not the coincidence plateau). */
+export function renderThresholdSuggestion(s: ThresholdSuggestion): string {
+  if (s.x === null) return `No threshold suggestion. ${s.reason}`;
+  const r = (v: number): string => String(Number(v.toPrecision(6)));
+  const out = [
+    `Suggested threshold: ${r(s.x)} mV (resolution ± ${r(s.uncertainty ?? 0)} mV), one step above the kink of the singles curve.`,
+    `Why: ${s.reason}`,
+    ...s.warnings.map((w) => `  warning: ${w}`),
+  ];
+  return out.join("\n");
 }
 
 export function renderCalibrations(list: readonly v2.Calibration[]): string {

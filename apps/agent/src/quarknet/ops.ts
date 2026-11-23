@@ -30,7 +30,7 @@ import {
   type RestoreOutcome,
   type ThresholdScanResult,
 } from "./calibration/scan.js";
-import { suggestOperatingPoint } from "./calibration/plateau.js";
+import { suggestThreshold, type ThresholdSuggestion } from "./calibration/threshold.js";
 import type { QnResponse } from "./responses.js";
 
 export type Channel = 0 | 1 | 2 | 3;
@@ -75,7 +75,8 @@ export interface ThresholdScanRequest {
 }
 
 export interface ThresholdScanOutcome extends ThresholdScanResult {
-  suggestion: OperatingPoint | null;
+  /** The singles noise kink (manual ch. 2); `x` is null when there is none. HV uses the plateau rule. */
+  suggestion: ThresholdSuggestion;
 }
 
 export interface HvStartRequest {
@@ -227,7 +228,7 @@ export class QuarkNetOps implements QnOps {
       });
       return {
         ...r,
-        suggestion: suggestOperatingPoint(r.points, { metric: "coincidences", channel }, "mV"),
+        suggestion: suggestThreshold(r.points, { channel, stepMv: o.stepMv }),
       };
     });
   }

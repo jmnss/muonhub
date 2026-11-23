@@ -499,6 +499,14 @@ expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
       point; calibration sessions set `ST 3 255` so a periodic report never resets the scalers
       mid-point.
 - [x] **Step 5:** commit `feat(agent): QuarkNet calibration engine`.
+      _Log 2026-11-23 (threshold rule):_ the plateau rule is right for HV but wrong for threshold
+      scans (a real Ch0 scan 300 to 1000 mV had flat coincidences and the rule suggested 300 mV,
+      the noisiest setting). Threshold scans now use `suggestThreshold` (`calibration/threshold.ts`):
+      the manual's kink of the singles curve (ch. 2, Figure 12), found by a two-segment weighted
+      fit of ln(rate), kink = steep slope at least 2x the shallow one and more than 2 sigma apart,
+      suggestion = kink + one step, plus a coincidence-drop efficiency warning. On the real Ch0 data
+      it returns no suggestion (best bend at 500 mV, slopes 0.21 and 0.149 ln/100 mV: not 2x), and
+      says to re-run after the HV plateau or keep 300 mV. HV keeps `suggestOperatingPoint`.
 
 ### Task 11: Panel pages, console, CLI
 

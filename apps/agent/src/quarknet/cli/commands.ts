@@ -19,6 +19,7 @@ import {
   renderScalerPoint,
   renderStatus,
   renderSuggestion,
+  renderThresholdSuggestion,
 } from "./render.js";
 
 export interface CliIo {
@@ -189,7 +190,7 @@ export async function runThreshold(
           ? `Scan aborted after ${String(r.points.length)} points.`
           : `Scan stopped at a discarded point after ${String(r.points.length)} points (a reset means the settings are no longer what the scan believes).`,
     );
-    io.out(renderSuggestion(r.suggestion, "mV"));
+    io.out(renderThresholdSuggestion(r.suggestion));
     io.out(
       r.restore.ok
         ? "The previous configuration was restored."
