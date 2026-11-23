@@ -345,6 +345,7 @@ async function enterCalibration(agent: CalibrationAgent, saved: Saved): Promise<
         (outcome.ok
           ? "the previous configuration was restored"
           : (outcome.error ?? "the previous configuration was NOT restored")),
+      { cause: e },
     );
   }
 }
