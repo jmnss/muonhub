@@ -44,6 +44,10 @@ A virtual board in `packages/simulator` makes everything testable without hardwa
 - **Hardware steps** (Task 1 step 6, Task 12 step 4) need the contributor and the board. The
   Adjutant prepares them and stops. Tasks 2–11 do not wait for the capture: they use the
   provisional grammars, and the capture is folded in when it lands.
+- **Console first (contributor's decision, 2026-11-23):** Task 11 is split. **11a** delivers the
+  CLI (`quarknet console`, `quarknet calibrate threshold|hv`, plain-text tables) on top of the
+  same engine; **11b** delivers the panel pages and their security review. The board is attached
+  to WSL (`/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0`).
 - **Environment:** Node 24 via nvm (`. ~/.nvm/nvm.sh && nvm use 24`) in every shell that runs
   pnpm.
 
@@ -109,9 +113,12 @@ A virtual board in `packages/simulator` makes everything testable without hardwa
 
 - [x] **Step 1:** `nvm install 24 && nvm use 24 && corepack enable`. Expected: `node -v` → `v24.x`.
 - [x] **Step 2:** `pnpm install` at the repo root. Expected: exit 0.
-- [ ] **Step 3:** `pnpm typecheck && pnpm lint && pnpm build && pnpm test`. Expected: all green
+- [x] **Step 3:** `pnpm typecheck && pnpm lint && pnpm build && pnpm test`. Expected: all green
       (baseline; record the test counts in the task log). If anything is red before our changes,
       stop and report it. Do not fix the maintainer's code here.
+      _Log 2026-11-23:_ typecheck, lint, build green. In the full `pnpm test` run,
+      `shared` `serialize.test.ts` "round-trips 10 000 generated records" failed at 7.9 s under
+      load (3 GB WSL); run alone, `shared` passes 27/27. Timing flake, not changed here.
 
 ### Task 1: Capture with commands, and the real capture (FR0)
 
@@ -129,18 +136,18 @@ A virtual board in `packages/simulator` makes everything testable without hardwa
   string): TranscriptEntry[]` (zod-validated); `serializeTranscript(entries): string`. Later tasks
   load fixtures only through `parseTranscript`.
 
-- [ ] **Step 1: Failing tests** in `transcript.test.ts`: round trip `serializeTranscript` →
+- [x] **Step 1: Failing tests** in `transcript.test.ts`: round trip `serializeTranscript` →
       `parseTranscript` preserves order and text exactly; a line with `dir: "x"` is rejected; an
       `in` line containing `\r` or `\n` is rejected.
-- [ ] **Step 2:** `pnpm --filter @muonhub/agent test transcript` → FAIL (module missing).
-- [ ] **Step 3:** implement `transcript.ts`. Extend `CaptureOptions` with
+- [x] **Step 2:** `pnpm --filter @muonhub/agent test transcript` → FAIL (module missing).
+- [x] **Step 3:** implement `transcript.ts`. Extend `CaptureOptions` with
       `send?: readonly string[]`, `gapMs?: number` (default 1500), `transcript?: boolean`. When
       `send` is given, open the port at the given baud (no baud scan), write each command + `\r\n`
       `gapMs` apart, record outgoing commands as `out` entries, frame incoming bytes with
       `LineFramer` into `in` entries, and keep recording for `minutes`. It still refuses to run
       while the daemon holds the port.
-- [ ] **Step 4:** tests pass; `pnpm --filter @muonhub/agent typecheck` green.
-- [ ] **Step 5:** commit `feat(agent): capture can send commands and save a transcript`.
+- [x] **Step 4:** tests pass; `pnpm --filter @muonhub/agent typecheck` green.
+- [x] **Step 5:** commit `feat(agent): capture can send commands and save a transcript`.
 - [ ] **Step 6 (contributor, with hardware):** on Windows, `usbipd list`, then
       `usbipd bind --busid <id>` and `usbipd attach --wsl --busid <id>`. In WSL `ls
       /dev/serial/by-id/` shows the board. Run:

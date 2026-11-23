@@ -2,7 +2,8 @@
 /**
  * muonhub-agent — the headless daemon and its tools (spec 0087).
  *   run                   start the daemon (what the systemd unit runs)
- *   capture ...           baud scan, hex dump, column statistics, proposed device type, fixture
+ *   capture ...           baud scan, hex dump, column statistics, proposed device type, fixture;
+ *                         with --transcript --send CMD ... it sends commands and saves a JSONL transcript
  *   panel-url             print the local panel address with its access token (sudo)
  *   status                print the status of the running daemon
  *   outbox list|retry|export   inspect parked items
@@ -31,6 +32,14 @@ function configPath(args: string[]): string {
 const out = (line: string): void => {
   process.stdout.write(line + "\n");
 };
+
+function flagAll(args: string[], name: string): string[] {
+  const values: string[] = [];
+  args.forEach((a, i) => {
+    if (a === name) values.push(args[i + 1] ?? "");
+  });
+  return values;
+}
 
 async function run(args: string[]): Promise<number> {
   // A bug must never leave a half-working daemon: log and exit so systemd restarts it.
@@ -83,6 +92,12 @@ async function main(argv: string[]): Promise<number> {
           ? {}
           : { fromSocket: flag(args, "--from-socket") as string }),
         ...(flag(args, "--out") === undefined ? {} : { out: flag(args, "--out") as string }),
+        ...(flagAll(args, "--send").length === 0 ? {} : { send: flagAll(args, "--send") }),
+        ...(flag(args, "--gap-ms") === undefined ? {} : { gapMs: Number(flag(args, "--gap-ms")) }),
+        ...(flag(args, "--seconds") === undefined
+          ? {}
+          : { seconds: Number(flag(args, "--seconds")) }),
+        ...(args.includes("--transcript") ? { transcript: true } : {}),
         print: out,
       });
     }
