@@ -282,13 +282,13 @@ expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
   - `class ResponseCollector { feed(line: QnLine): QnResponse | null }`, for multi-line responses
     (end rule from FR0; provisional: a fixed per-command line count from the manual's figures)
 
-- [ ] **Step 1: Failing tests (provisional)** from the manual: a `DS` reply with
+- [x] **Step 1: Failing tests (provisional)** from the manual: a `DS` reply with
       `S0=00000BCF` → `s[0] === 3023`. A 16-word line → `event`. An echo of `DS` → `echo`.
       `"garbage 12"` → `malformed`. A pressure absent in `ST` stays `undefined`, never 0.
-- [ ] **Step 2:** FAIL. **Step 3:** implement with `PROVISIONAL` markers. **Step 4:** PASS.
-- [ ] **Step 5:** after FR0, replace the provisional grammars and add `classifies every line of
+- [x] **Step 2:** FAIL. **Step 3:** implement with `PROVISIONAL` markers. **Step 4:** PASS.
+- [x] **Step 5:** after FR0, replace the provisional grammars and add `classifies every line of
       the LEOPARD capture` (no `malformed` except lines listed in §6).
-- [ ] **Step 6:** commit `feat(agent): QuarkNet line classifier and response parsers`.
+- [x] **Step 6:** commit `feat(agent): QuarkNet line classifier and response parsers`.
 
 ### Task 5: Virtual QuarkNet board
 
