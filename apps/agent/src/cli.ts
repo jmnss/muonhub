@@ -93,6 +93,7 @@ async function main(argv: string[]): Promise<number> {
           : { fromSocket: flag(args, "--from-socket") as string }),
         ...(flag(args, "--out") === undefined ? {} : { out: flag(args, "--out") as string }),
         ...(flagAll(args, "--send").length === 0 ? {} : { send: flagAll(args, "--send") }),
+        ...(flag(args, "--eol") === "crlf" ? { eol: "crlf" as const } : {}),
         ...(flag(args, "--gap-ms") === undefined ? {} : { gapMs: Number(flag(args, "--gap-ms")) }),
         ...(flag(args, "--seconds") === undefined
           ? {}

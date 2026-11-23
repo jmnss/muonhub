@@ -16,7 +16,9 @@ export interface CaptureOptions {
   minutes: number;
   fromSocket?: string;
   out?: string;
-  /** Commands to send (transcript mode); each is written with CRLF, `gapMs` apart. */
+  /** Line terminator for sent commands (default CR; the QuarkNet 6000 treats a trailing LF as the start of the next command). */
+  eol?: "cr" | "crlf";
+  /** Commands to send (transcript mode); each is written with `eol`, `gapMs` apart. */
   send?: readonly string[];
   /** Milliseconds between commands (default 1500). */
   gapMs?: number;
@@ -146,7 +148,7 @@ async function runTranscript(o: CaptureOptions): Promise<number> {
       if (portError !== null) throw portError;
       const cmd = send[i] as string;
       await new Promise<void>((resolve, reject) => {
-        port.write(cmd + "\r\n", (e) => (e ? reject(e) : resolve()));
+        port.write(cmd + (o.eol === "crlf" ? "\r\n" : "\r"), (e) => (e ? reject(e) : resolve()));
       });
       await new Promise<void>((resolve, reject) => {
         port.drain((e) => (e ? reject(e) : resolve()));
