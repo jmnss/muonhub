@@ -235,7 +235,7 @@ expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
     `!gpsValid`, `hz === null`, or `trigger === 0`)
   - `const DECODER_VERSION = 1`
 
-- [ ] **Step 1: Failing tests** using the manual's Figure 33 five lines (copy verbatim from
+- [x] **Step 1: Failing tests** using the manual's Figure 33 five lines (copy verbatim from
       `docs/science/SERIAL-FORMATS.md` §6 once added; until then from the spec's source):
       - `decodeEventLine` on line 1 → `trigger 0x80EE0049`, `edges[0] 0x80`, `pps 0x7EB7491F`,
         `gpsTime "202133.242"`, `gpsDate "080803"`, `gpsValid true`, `satellites 4`, `status 2`,
@@ -250,11 +250,13 @@ expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
         `null`
       - `no GPS time when invalid`: `gpsValid false` → `eventGpsTimeMs` `null`
       - Appendix D worked example: GPS `120124.850`, delay `+150` → second 12:01:25
-- [ ] **Step 2:** run → FAIL. **Step 3:** implement the four files. **Step 4:** PASS.
-- [ ] **Step 5:** when the FR0 fixture exists, add `decodes every event line of the LEOPARD
+- [x] **Step 2:** run → FAIL. **Step 3:** implement the four files. **Step 4:** PASS.
+- [x] **Step 5:** when the FR0 fixture exists, add `decodes every event line of the LEOPARD
       capture`: every `in` line that is not a response decodes to non-null, and assembled triggers
       have `multiplicity >= 2` for ≥ 99 % (2-fold mode). Record any exception in §6.
-- [ ] **Step 6:** commit `feat(agent): QuarkNet event decoder, CPLD clock and GPS time`.
+- [x] **Step 6:** commit `feat(agent): QuarkNet event decoder, CPLD clock and GPS time`.
+
+> Adjusted from the 2026-11-23 LEOPARD capture: the CPLD clock is confirmed at 25 MHz; word 15 may be one hex digit; word 16 is a signed decimal. Figure 33's text is not in the repository, so the tests use real capture lines instead. In the capture all 1272 triggers (4334 lines, 2 to 5 lines each) are 2-fold coincidences of channels 0 and 1; the GPS is invalid (`V`), so no event gets a GPS time.
 
 ### Task 4: Line classifier and response parsers
 
