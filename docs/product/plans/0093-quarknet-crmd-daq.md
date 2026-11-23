@@ -437,10 +437,10 @@ expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
   `coincidenceConsistency(measuredCounts: number, liveS: number, band): "consistent" |
   "below" | "above"` (uses √N).
 
-- [ ] **Step 1:** tests for `accidentalRate(10, 10, 1e-6) === 2e-4` and argument validation
+- [x] **Step 1:** tests for `accidentalRate(10, 10, 1e-6) === 2e-4` and argument validation
       (negative → RangeError). **Step 2:** FAIL → implement → PASS. Commit
       `feat(physics): accidental coincidence rate`.
-- [ ] **Step 3:** draft the §7 amendment: the acceptance of two stacked paddles at separation d
+- [x] **Step 3:** draft the §7 amendment: the acceptance of two stacked paddles at separation d
       (flux model, cos²θ, altitude scaling from pressure), with its uncertainty and stated
       assumptions. Dispatch the `physicist` subagent on it. Apply its findings. **This gates Steps
       4–5 only.**

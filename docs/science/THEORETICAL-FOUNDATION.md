@@ -159,6 +159,127 @@ with log scale and the MPV marked. It is the closest to honest "energy physics".
 "muons" rigorously and with directionality. The v6 domain model represents it as an Assembly
 (ADR-004); the data model is specified in milestone M1.
 
+### 7.1 Expected coincidence rate of two stacked paddles — **Proposed — pending physicist review**
+
+Scope: a two-channel coincidence board (QuarkNet CRMD 6000) with two identical, horizontal,
+vertically aligned rectangular scintillator paddles of area `A` (side lengths `a × b`) separated by
+`d` (centre to centre of the active volumes; both in cm). The quantity is an **expected coincidence
+rate** to compare with the measured coincidence rate. Agreement supports an **aggregate muon rate
+inference**; it never labels an individual coincidence as a muon (§5, AGENTS.md guardrail 3).
+
+**Model (assumptions M1–M7).**
+
+- **M1 — Flux model.** Hard component of the sea-level cosmic-ray muon intensity,
+  `I(θ) = I₀·cos²θ`, θ from the vertical, per unit area normal to the direction, time and solid
+  angle. **I₀ = 0.0070 cm⁻²·s⁻¹·sr⁻¹** (≈ 70 m⁻²·s⁻¹·sr⁻¹, vertical intensity for E > 1 GeV;
+  Particle Data Group, *Review of Particle Physics*, "Cosmic rays"). Uncertainty adopted for the
+  band: **±10 %** (I₀ ∈ [0.0063, 0.0077]), which covers the quoted spread between measurements and
+  the energy threshold of the paddles and the surrounding material. The `cos²θ` exponent is itself
+  an approximation (the effective exponent is ≈ 2 near sea level and varies with the energy
+  threshold); its uncertainty is **not** propagated in the band and is listed as an open item.
+  Cross-check: the flat-detector integral is `I₀·π/2 ≈ 0.011 cm⁻²·s⁻¹ ≈ 0.66 cm⁻²·min⁻¹`, below the
+  often-quoted "≈ 1 cm⁻²·min⁻¹" for a horizontal detector, because that figure includes the soft
+  (electromagnetic) component and low-energy muons that a stacked pair does not select. The two are
+  not in conflict, but they must not be mixed.
+- **M2 — Geometry.** Paddles are perfectly aligned, parallel, uniform, with sharp edges; no
+  absorber between them; no edge or light-collection non-uniformity.
+- **M3 — Straight tracks.** No scattering between the paddles (negligible for `d` of tens of cm
+  except at low energy, which the hard-component choice excludes).
+- **M4 — Efficiency.** Per-paddle detection efficiency `ε` is **assumed** in the band
+  **0.85 ≤ ε ≤ 1.0** (same ε for both paddles; the coincidence rate scales as ε²). This is an
+  assumption to be replaced by a measured efficiency (three-fold method or plateau) when available.
+- **M5 — Altitude.** Pressure scaling `f = exp((P₀ − P)/Λ)`, with `P₀ = 1013.25 hPa`, `P` the
+  station pressure and the atmospheric depth in g·cm⁻² obtained as `X = P/0.980665` (hPa → g·cm⁻²).
+  `Λ` is an **effective attenuation length of the muon hard component** and is only approximately
+  defined: the band adopted is **Λ ∈ [260, 500] g·cm⁻²** (the larger Λ gives the smaller increase).
+  This is a coarse model: the true growth of the muon intensity with altitude is not a single
+  exponential and depends on the energy threshold. Treat the band as approximate (see open items).
+- **M6 — Pressure source.** `P` is the board's own pressure reading. The LEOPARD barometer
+  currently reads 985 mbar while the site (≈ 2.4–2.5 km, ≈ 750 hPa expected) implies a much lower
+  value; it **appears uncalibrated**. Until it is calibrated the expected band must be computed
+  from a stated pressure (barometric formula for the site altitude or a reference station) and the
+  source of `P` must be shown with the result.
+- **M7 — Short-term variations.** Barometric (§8A), thermal (§8B) and diurnal (§8C) modulations of
+  a few percent are not included; they are small against the band width.
+
+**Acceptance (geometric factor).** For paddle areas `A₁`, `A₂` at separation `d`, with `r` the
+distance between a point on paddle 1 and a point on paddle 2 and `cosθ = d/r`:
+
+```
+G(a, b, d) = ∬_{A1} ∬_{A2} cos²θ · cosθ₁ · cosθ₂ / r²  dA₁ dA₂  =  ∬∬ d⁴ / r⁶ dA₁ dA₂,
+r² = (x₁−x₂)² + (y₁−y₂)² + d²                                              [cm²·sr]
+```
+
+(both surface-normal projections equal `cosθ` because the paddles are horizontal; the extra
+`cos²θ` is the flux weighting of M1). For identical aligned rectangles the four-fold integral
+reduces exactly, by the translation invariance of the integrand, to a two-fold integral over the
+offsets `u = |x₁−x₂|`, `v = |y₁−y₂|`:
+
+```
+G(a, b, d) = 4 ∫₀^a ∫₀^b (a − u)(b − v) · d⁴ / (u² + v² + d²)³  dv du
+```
+
+The rate at sea level with efficiency `ε` is `R = I₀ · G · ε²` (per second).
+
+*Evaluation.* Numerically with Gauss–Legendre quadrature, 400 × 400 nodes (smooth integrand on a
+bounded domain; the result is unchanged to 9 significant digits between 40-node four-fold and
+400-node two-fold evaluations). An implementation must reproduce the worked example below to a
+relative tolerance of 1e-6.
+
+*Limits (checks).*
+
+- `d → 0`: `G → A·π/2`, because `∫cos²θ·cosθ dΩ = 2π∫₀^(π/2) cos³θ sinθ dθ = π/2`. Numerically,
+  for 30 × 30 cm: `G(d = 0.01 cm) = 1413.25 cm²·sr` against `A·π/2 = 1413.72 cm²·sr`.
+  (The limit is approached from below: the finite size of the paddles always reduces `G`.)
+- `d → ∞`: `G → A²/d²` (the cos²θ weight tends to 1 and the solid angle to `A/d²`). Numerically,
+  30 × 30 cm at `d = 1e4 cm`: `G·d²/A² = 0.99999` (`G = 0.0080999 cm²·sr` vs `A²/d² = 0.0081`).
+
+**Altitude scaling.** `R(P) = I₀ · G · ε² · exp((P₀ − P)/(0.980665·Λ))` per second, applied to the
+whole rate (G is geometry, not altitude-dependent).
+
+**Result as a band.** `[low, high]` is the product of the extreme combinations: **low** =
+`I₀,low · G · ε_low² · f(Λ = 500)`, **high** = `I₀,high · G · ε_high² · f(Λ = 260)`, with
+`I₀ ∈ [0.0063, 0.0077]`, `ε ∈ [0.85, 1.0]`. The band lists M1–M7 as `assumptions`. It is **a
+coarse envelope, not a confidence interval**: no probability is attached to it. Counting
+uncertainty of the measurement (`σ = √N`, §10) is separate and enters the comparison below.
+
+**Consistency check.** A measured coincidence count `N` over a live time `T` is reported as
+**consistent** with the expected coincidence rate band if `[(N−√N)/T, (N+√N)/T]` overlaps the band,
+**below** if the interval lies entirely under `low`, and **above** if entirely over `high`. These
+words say only "consistent / not consistent within uncertainty" with the stated assumptions.
+"Not consistent" points to a configuration problem to investigate (threshold, HV, gate,
+alignment, efficiency, pressure source), not to a wrong detector; "consistent" does not validate the
+detector. Accidentals (`R_acc = 2·τ·R₀·R₁`, with `τ` the gate width; `10 ns` per register count)
+are computed separately and subtracted or shown next to the measured rate.
+
+**Worked example** (illustrative inputs, **not LEOPARD's paddles**): `a = b = 30 cm`
+(`A = 900 cm²`), `d = 10 cm`.
+
+| Quantity | Value |
+|---|---|
+| `G(30, 30, 10)` | **993.509 cm²·sr** (`A·π/2 = 1413.717`; `A²/d² = 8100`) |
+| Sea level, `I₀ = 0.0070`, `ε = 1` | 6.95456 s⁻¹ = **417.274 min⁻¹** |
+| Sea level band (`I₀` 0.0063–0.0077, `ε` 0.85–1) | **[271.332, 459.002] min⁻¹** |
+| `P = 750 hPa`: depth difference `(1013.25 − 750)/0.980665` | 268.440 g·cm⁻² |
+| `f(Λ = 500)` / `f(Λ = 260)` | 1.71066 / 2.80797 |
+| Band at 750 hPa | **[464.158, 1288.863] min⁻¹** |
+
+Same-geometry note for LEOPARD's accidental rate (not this example): gate 100 ns, `R₀ = 42.3 s⁻¹`,
+`R₁ = 10.5 s⁻¹` → `R_acc = 8.883e-5 s⁻¹ ≈ 0.00533 min⁻¹`, negligible against any expected band
+above.
+
+**Open items for the physicist review.**
+
+1. The altitude band is wide (a factor ≈ 2.8 at 750 hPa) because `Λ = 260–500 g·cm⁻²` was taken
+   from the proposal's brief; for the hard component at ~2.5 km a larger `Λ` (a smaller
+   enhancement) may be more defensible. Please confirm or replace the band with a sourced one.
+2. The `cos²θ` exponent and its energy-threshold dependence are not propagated.
+3. The `I₀` uncertainty of ±10 % and the efficiency band 0.85–1.0 are choices to be confirmed.
+4. Whether the band should include the low-energy and soft contributions that a real stacked pair
+   still records (no absorber), and whether `I₀` is the right normalisation for that.
+5. LEOPARD barometer reading (985 mbar) versus the site pressure: calibrate before use.
+
+
 ---
 
 ## 8. Flux modulations and corrections
