@@ -199,6 +199,8 @@ async function buildQuarkNetDaemon(config: AgentConfig, reporter: Reporter): Pro
     config: config.quarknet ?? QuarkNetConfigSchema.parse({}),
     silenceWindowMs: config.silenceWindowSec * 1000,
     synthetic: config.source.kind === "virtual",
+    diskProbe: createStatfsProbe(config.stateDir),
+    disk: config.disk,
   });
   return new Daemon({
     agent,

@@ -200,6 +200,27 @@ export class QuarkNetStore {
       .filter((s): s is QnSession => s !== null);
   }
 
+  /**
+   * The newest host time recorded for a session: its raw lines (when the raw layer shares this
+   * database), triggers, orphans and scaler intervals; `null` when it has none. A session a crash
+   * left open is ended here, not at the restart time (the agent was not recording in between).
+   */
+  lastActivityAt(sessionId: string): number | null {
+    const queries = [
+      "SELECT MAX(host_ts) AS t FROM qn_triggers WHERE session_id = ?",
+      "SELECT MAX(host_ts) AS t FROM qn_orphans WHERE session_id = ?",
+      "SELECT MAX(end_ms) AS t FROM qn_scalers WHERE session_id = ?",
+    ];
+    if (this.db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'raw_lines'"))
+      queries.push("SELECT MAX(host_ts) AS t FROM raw_lines WHERE session_id = ?");
+    let newest: number | null = null;
+    for (const q of queries) {
+      const t = this.db.get(q, [sessionId])?.["t"];
+      if (t !== null && t !== undefined && (newest === null || num(t) > newest)) newest = num(t);
+    }
+    return newest;
+  }
+
   insertTrigger(sessionId: string, input: StoredTrigger): void {
     const t = StoredTriggerSchema.parse(input);
     this.db.run(

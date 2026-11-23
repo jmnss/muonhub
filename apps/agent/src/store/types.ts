@@ -14,6 +14,8 @@ export const RAW_FLAG_TRUNCATED = 4;
 export const RAW_FLAG_OUTGOING = 8;
 /** A line typed by a person on the console (as opposed to one the agent sent by itself). */
 export const RAW_FLAG_MANUAL = 16;
+/** An outgoing row recording that the write of that command to the device failed (it never reached the board). */
+export const RAW_FLAG_WRITE_FAILED = 32;
 
 export interface RawLineRow {
   deviceId: string;

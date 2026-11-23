@@ -247,3 +247,56 @@ describe("QuarkNetController", () => {
     expect(errors).toHaveLength(2);
   });
 });
+
+describe("QuarkNetController write failures", () => {
+  const make = (o: {
+    write: (text: string) => Promise<void>;
+    onOutgoing?: (text: string) => void;
+    onWriteFailed?: (text: string, origin: string, error: Error) => void;
+  }): { controller: QuarkNetController; errors: string[] } => {
+    const errors: string[] = [];
+    const controller = new QuarkNetController({
+      write: o.write,
+      onOutgoing: (text) => o.onOutgoing?.(text),
+      onUnsolicited: () => undefined,
+      onError: (error) => errors.push(error.message),
+      ...(o.onWriteFailed === undefined ? {} : { onWriteFailed: o.onWriteFailed }),
+      now: () => 0,
+      timeoutMs: 100,
+    });
+    return { controller, errors };
+  };
+
+  it("a failed write is reported through onWriteFailed (the command was recorded as outgoing first)", async () => {
+    const failed: Array<{ text: string; origin: string; message: string }> = [];
+    const outgoing: string[] = [];
+    const { controller } = make({
+      write: () => Promise.reject(new Error("EIO")),
+      onOutgoing: (t) => outgoing.push(t),
+      onWriteFailed: (text, origin, error) => failed.push({ text, origin, message: error.message }),
+    });
+    await expect(controller.send("DS", "manual")).rejects.toThrow("EIO");
+    expect(outgoing).toEqual(["DS"]);
+    expect(failed).toEqual([{ text: "DS", origin: "manual", message: "EIO" }]);
+  });
+
+  it("when the outgoing record cannot be stored the command is not written and the queue moves on", async () => {
+    const writes: string[] = [];
+    let n = 0;
+    const { controller, errors } = make({
+      write: (t) => {
+        writes.push(t);
+        return Promise.resolve();
+      },
+      onOutgoing: () => {
+        if (n++ === 0) throw new Error("raw store failed");
+      },
+    });
+    const first = controller.send("DS");
+    const second = controller.send("TH");
+    await expect(first).rejects.toThrow("raw store failed");
+    expect(writes).toEqual(["TH\r"]);
+    expect(errors).toContain("raw store failed");
+    void second.catch(() => undefined);
+  });
+});

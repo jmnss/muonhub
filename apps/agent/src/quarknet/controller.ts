@@ -52,8 +52,17 @@ export class QuarkNetCommandError extends Error {
 export interface QuarkNetControllerOptions {
   /** Writes raw text to the port (already terminated). Errors propagate. */
   write: (text: string) => Promise<void>;
-  /** Called once per command, just before it is written. `text` is the command without EOL. */
+  /**
+   * Called once per command, just before it is written. `text` is the command without EOL. When it
+   * throws (the record of the command could not be stored) the command is NOT written: its `send`
+   * rejects with that error and the queue moves on.
+   */
   onOutgoing: (text: string, origin: CommandOrigin) => void;
+  /**
+   * The write of a command already announced through `onOutgoing` failed: it never reached the
+   * board. Called in addition to `onError` and the rejected `send`.
+   */
+  onWriteFailed?: (text: string, origin: CommandOrigin, error: Error) => void;
   /** Lines not consumed as the head command's echo or reply (see the module comment). */
   onUnsolicited: (line: QnLine) => void;
   /** Every failure, in addition to the rejected promise. */
@@ -227,13 +236,24 @@ export class QuarkNetController {
     const next = this.queue.shift();
     if (next === undefined) return;
     this.head = next;
-    this.o.onOutgoing(next.command, next.origin);
+    try {
+      this.o.onOutgoing(next.command, next.origin);
+    } catch (e) {
+      this.fail(next, e instanceof Error ? e : new Error(String(e)), true);
+      return;
+    }
     this.timeoutTimer = setTimeout(() => {
       this.timeoutTimer = null;
       this.fail(next, new QuarkNetTimeoutError(next.command, this.timeoutMs), true);
     }, this.timeoutMs);
     this.o.write(`${next.command}${COMMAND_EOL}`).catch((e: unknown) => {
-      this.fail(next, e instanceof Error ? e : new Error(String(e)), true);
+      const error = e instanceof Error ? e : new Error(String(e));
+      try {
+        this.o.onWriteFailed?.(next.command, next.origin, error);
+      } catch {
+        // A failing sink must not break the command queue.
+      }
+      this.fail(next, error, true);
     });
   }
 

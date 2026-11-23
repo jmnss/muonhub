@@ -111,4 +111,24 @@ describe("QnMinuteBuilder", () => {
     b.addTrigger(T0 + 10, T0 + M + 10);
     expect(b.late).toBe(1);
   });
+
+  it("names the decided minutes that received late items (they were already stored as complete)", () => {
+    const b = mk();
+    b.advance(T0);
+    b.advance(T0 + M);
+    b.addTrigger(T0 + 10, T0 + M + 10);
+    b.addTrigger(T0 + 20, T0 + M + 20);
+    expect(b.late).toBe(2);
+    expect(b.lateMinutes).toEqual([T0]);
+  });
+
+  it("a skipped (gap) minute that gets a late item is also named", () => {
+    const b = mk();
+    b.advance(T0);
+    b.gap(T0 + 10_000, T0 + 50_000);
+    b.advance(T0 + M);
+    b.addTrigger(T0 + 55_000, T0 + M + 100);
+    expect(b.gapMinutes).toBe(1);
+    expect(b.lateMinutes).toEqual([T0]);
+  });
 });

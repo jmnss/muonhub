@@ -5,7 +5,13 @@ import { memoryLogger } from "../log.js";
 import { Reporter } from "../reporter.js";
 import type { AgentChunk, AgentLineSource, SourceFactory } from "../sources/types.js";
 import { createSqliteStore, openNodeSqlite } from "../store/sqlite.js";
-import { RAW_FLAG_MANUAL, RAW_FLAG_OUTGOING, type LocalStore } from "../store/types.js";
+import {
+  RAW_FLAG_MANUAL,
+  RAW_FLAG_OUTGOING,
+  RAW_FLAG_WRITE_FAILED,
+  type LocalStore,
+} from "../store/types.js";
+import type { DiskProbe } from "../disk.js";
 import { QuarkNetAgent } from "./agent.js";
 import { QuarkNetStore } from "./store.js";
 import { QUARKNET_6000 } from "./device-type.js";
@@ -87,6 +93,14 @@ interface Rig {
   drop: Set<string>;
   /** Commands the board echoes but does not apply. */
   ignore: Set<string>;
+  /** Commands whose serial write fails (the port rejects). */
+  failWrite: Set<string>;
+  /** While true the board's output never reaches the agent (a silent board). */
+  mute: { on: boolean };
+  /** Return false to drop a line the board sent (lost on the wire). */
+  filter: { fn: ((text: string) => boolean) | null };
+  /** Free bytes the disk probe reports. */
+  disk: { free: number };
   now: () => number;
   /** Stops the agent while simulated time keeps running (the end queries need the clock). */
   stop(): Promise<void>;
@@ -106,25 +120,39 @@ async function makeRig(
     config?: QuarkNetConfig;
     gpsValid?: boolean;
     retryMinMs?: number;
+    t0?: number;
+    /** Board UTC minus host time at creation (ms): negative means the host is ahead of GPS. */
+    gpsSkewMs?: number;
+    /** Board trigger rate per minute (default: the board's own). */
+    coincidencePerMin?: number;
+    withDisk?: boolean;
   } = {},
 ): Promise<Rig> {
-  let now = T0;
+  let now = o.t0 ?? T0;
   const driver = await openNodeSqlite(":memory:");
   const local = createSqliteStore(driver, () => now);
   const qn = new QuarkNetStore(driver);
   const reporter = new Reporter(memoryLogger(), () => now);
   const board = createVirtualQuarkNet({
     seed: 11,
-    nowMs: () => now,
+    nowMs: () => now + (o.gpsSkewMs ?? 0),
     gpsValid: o.gpsValid ?? false,
+    ...(o.coincidencePerMin === undefined ? {} : { coincidencePerMin: o.coincidencePerMin }),
   });
   board.drainLines();
   const writes: string[] = [];
   const sources: TestSource[] = [];
   const drop = new Set<string>();
   const ignore = new Set<string>();
+  const failWrite = new Set<string>();
+  const mute = { on: false };
+  const filter: { fn: ((text: string) => boolean) | null } = { fn: null };
+  const disk = { free: 10_000_000_000 };
   const pump = (src: TestSource): void => {
-    for (const l of board.drainLines()) src.push(l, now);
+    for (const l of board.drainLines()) {
+      if (mute.on || (filter.fn !== null && !filter.fn(l))) continue;
+      src.push(l, now);
+    }
   };
   const factory: SourceFactory = {
     description: "test board",
@@ -134,6 +162,7 @@ async function makeRig(
       const src: TestSource = new TestSource(async (text) => {
         writes.push(text);
         const cmd = text.replace(/\r$/, "");
+        if (failWrite.has(cmd)) throw new Error("port write failed");
         if (ignore.has(cmd))
           src.push(cmd, now); // echoed but without effect
         else if (!drop.has(cmd)) await board.write(text);
@@ -158,6 +187,13 @@ async function makeRig(
     retryMaxMs: 8000,
     backoffMinMs: 50,
     backoffMaxMs: 100,
+    ...(o.withDisk === true
+      ? {
+          diskProbe: { freeBytes: () => Promise.resolve(disk.free) } satisfies DiskProbe,
+          disk: { lowBytes: 2_000_000_000, floorBytes: 500_000_000 },
+          diskIntervalMs: 1000,
+        }
+      : {}),
   });
   const run = async (ms: number, step = 50): Promise<void> => {
     for (let t = 0; t < ms; t += step) {
@@ -189,6 +225,10 @@ async function makeRig(
     sources,
     drop,
     ignore,
+    failWrite,
+    mute,
+    filter,
+    disk,
     now: () => now,
     run,
     until,
@@ -645,4 +685,439 @@ describe("device type", () => {
     expect(names).toContain("triggerTicks");
     expect(QUARKNET_6000.fields.find((f) => f.name === "pressureMbar")?.unverified).toBe(true);
   });
+});
+
+// ── silent-failure review of commit 9ae0b47 ──────────────────────────────────────────────────
+
+const MAXTS = Number.MAX_SAFE_INTEGER;
+const hex8 = (n: number): string => (n >>> 0).toString(16).toUpperCase().padStart(8, "0");
+/** A hand-fed event line (no GPS lock). `edge0` 0xB2 starts a trigger. */
+const ev = (trigger: number, pps: number, edge0 = "B2"): string =>
+  `${hex8(trigger)} ${edge0} 00 00 00 00 00 00 00 ${hex8(pps)} 001435.008 060180 V 00 0 +0042`;
+const ZERO_LINE = "00000000 00 00 00 00 00 00 00 00 00000000 000000.000 010100 V 00 0 +0000";
+const QUIET = { coincidencePerMin: 0 } as const;
+const MIN = 60_000;
+
+describe("silent failures: raw layer (finding 1)", () => {
+  it("a failing raw store stops acquisition, derives nothing from the lost lines and says so", async () => {
+    const r = await makeRig({ withDisk: true });
+    await r.agent.start();
+    await r.until(running(r));
+    const sid = r.agent.status().session?.id ?? "";
+    await r.run(5000, 250);
+    const before = r.qn.triggersBetween(sid, 0, MAXTS).length;
+    expect(before).toBeGreaterThan(0);
+    const spy = vi.spyOn(r.local, "appendRawLines").mockImplementation(() => {
+      throw new Error("disk I/O error");
+    });
+    await r.run(5000, 250);
+    const after = r.qn.triggersBetween(sid, 0, MAXTS).length;
+    expect(after - before).toBeLessThanOrEqual(1); // only the open trigger of lines already stored
+    expect(r.reporter.has("raw-store-failed")).toBe(true);
+    const s = r.agent.status();
+    expect(s.phase).not.toBe("running");
+    expect(s.connection).toBe("stopped");
+    expect(s.rawLinesLost).toBeGreaterThan(0);
+    expect(s.lastError?.code).toBe("raw-store-failed");
+    expect(r.qn.getSession(sid)?.endReason).toMatch(/raw store/);
+    spy.mockRestore();
+    // the disk probe sees the store writable again: acquisition resumes with a new session
+    await r.until(() => running(r)() && r.agent.status().session?.id !== sid, 60_000);
+    expect(r.reporter.has("raw-store-failed")).toBe(false);
+    await r.stop();
+  }, 60_000);
+
+  it("below the disk floor acquisition stops cleanly; the status shows the disk; it resumes", async () => {
+    const r = await makeRig({ withDisk: true });
+    await r.agent.start();
+    await r.until(running(r));
+    expect(r.agent.panelStatus().disk).toEqual({ freeBytes: 10_000_000_000, level: "ok" });
+    const sid = r.agent.status().session?.id ?? "";
+    r.disk.free = 100_000_000;
+    await r.run(3000, 250);
+    expect(r.agent.panelStatus().disk).toEqual({ freeBytes: 100_000_000, level: "floor" });
+    expect(r.reporter.has("storage-stopped")).toBe(true);
+    expect(r.agent.status().connection).toBe("stopped");
+    expect(r.qn.getSession(sid)?.endReason).toMatch(/disk/);
+    r.disk.free = 10_000_000_000;
+    await r.until(() => running(r)() && r.agent.status().session?.id !== sid, 60_000);
+    expect(r.reporter.has("storage-stopped")).toBe(false);
+    await r.stop();
+  }, 60_000);
+
+  it("a command that cannot be recorded is not written to the board", async () => {
+    const r = await makeRig({ withDisk: true });
+    await r.agent.start();
+    await r.until(running(r));
+    vi.spyOn(r.local, "appendRawLines").mockImplementation(() => {
+      throw new Error("disk I/O error");
+    });
+    const before = r.writes.length;
+    await expect(r.agent.console("DS")).rejects.toThrow(/raw store/);
+    expect(r.writes.length).toBe(before);
+    vi.restoreAllMocks();
+    await r.stop();
+  }, 60_000);
+});
+
+describe("silent failures: minutes never close on host time alone (finding 2)", () => {
+  it("a board silent for 3 minutes emits no minute for that span, and the span becomes a gap", async () => {
+    const r = await makeRig();
+    await r.agent.start();
+    await r.until(running(r));
+    await r.run(130_000, 500);
+    expect(r.qn.minutes("qn-test", 0, MAXTS).length).toBeGreaterThanOrEqual(1);
+    const muteStart = r.now();
+    r.mute.on = true;
+    await r.run(180_000, 1000);
+    for (const m of r.qn.minutes("qn-test", 0, MAXTS)) {
+      expect(m.ts + MIN).toBeLessThanOrEqual(muteStart);
+    }
+    r.mute.on = false;
+    const resumeAt = r.now();
+    await r.run(150_000, 500);
+    const all = r.qn.minutes("qn-test", 0, MAXTS);
+    for (const m of all) expect(m.ts + MIN > muteStart && m.ts < resumeAt).toBe(false);
+    expect(all.some((m) => m.ts >= resumeAt)).toBe(true);
+    expect(r.agent.status().gapMinutes).toBeGreaterThanOrEqual(2);
+    await r.stop();
+  }, 120_000);
+});
+
+describe("silent failures: resets and counter discontinuities (finding 3)", () => {
+  it("minutes while the board was off are not emitted when it comes back reset", async () => {
+    const r = await makeRig();
+    await r.agent.start();
+    await r.until(running(r));
+    const first = r.agent.status().session?.id ?? "";
+    await r.run(130_000, 500);
+    const muteStart = r.now();
+    r.mute.on = true; // the board is off: nothing arrives
+    await r.run(150_000, 1000);
+    r.mute.on = false;
+    r.board.powerCycle();
+    await r.until(() => running(r)() && r.agent.status().session?.id !== first, 60_000);
+    expect(r.qn.getSession(first)?.endReason).toBe("board reset");
+    for (const m of r.qn.minutes("qn-test", 0, MAXTS)) {
+      expect(m.ts + MIN).toBeLessThanOrEqual(muteStart);
+    }
+    expect(r.agent.status().gapMinutes).toBeGreaterThanOrEqual(1);
+    await r.stop();
+  }, 120_000);
+
+  it("reset lines while the start sequence runs supersede it and restart the sequence", async () => {
+    const r = await makeRig({ ...QUIET });
+    r.drop.add("DG");
+    await r.agent.start();
+    await r.run(300);
+    expect(r.agent.status().phase).toBe("starting");
+    const cds = (): number => wire(r.writes).filter((w) => w === "CD").length;
+    const before = cds();
+    for (let i = 0; i < 3; i++) r.sources[0]?.push(ZERO_LINE, r.now());
+    await r.run(200);
+    expect(cds()).toBeGreaterThan(before); // restarted at once, not after the command timeout
+    expect(r.local.recentEvents(50).some((e) => e.code === "quarknet-board-reset")).toBe(true);
+    r.drop.clear();
+    await r.until(running(r), 60_000);
+    await r.stop();
+  }, 60_000);
+
+  it("a counter that jumps back without a reset ends the session (counter discontinuity)", async () => {
+    const r = await makeRig({ ...QUIET });
+    await r.agent.start();
+    await r.until(running(r));
+    const first = r.agent.status().session?.id ?? "";
+    const src = r.sources[0] as TestSource;
+    src.push(ev(0x10000000, 0x0f000000), r.now());
+    await r.run(100);
+    src.push(ev(0x10000400, 0x0f000000), r.now());
+    await r.run(100);
+    src.push(ev(0x90000000, 0x0f000000), r.now()); // 86 s of ticks after 0.1 s of host time
+    await r.until(() => r.agent.status().session?.id !== first && running(r)(), 60_000);
+    expect(r.qn.getSession(first)?.endReason).toBe("counter discontinuity");
+    expect(r.local.recentEvents(50).some((e) => e.code === "quarknet-counter-discontinuity")).toBe(
+      true,
+    );
+    await r.stop();
+  }, 60_000);
+
+  it("a 32-bit rollover is not a discontinuity", async () => {
+    const r = await makeRig({ ...QUIET });
+    await r.agent.start();
+    await r.until(running(r));
+    const first = r.agent.status().session?.id ?? "";
+    const src = r.sources[0] as TestSource;
+    src.push(ev(0xffffff00, 0xfff00000), r.now());
+    await r.run(100);
+    src.push(ev(0x00000200, 0x0ff00000 - 0x0ff00000), r.now()); // wraps forward by 0x300 ticks
+    await r.run(500);
+    expect(r.agent.status().session?.id).toBe(first);
+    expect(r.local.recentEvents(50).some((e) => e.code === "quarknet-counter-discontinuity")).toBe(
+      false,
+    );
+    await r.stop();
+  });
+});
+
+describe("silent failures: scaler pairs (finding 4)", () => {
+  it("a missed DS moves the interval start to the ST, so the next row spans one display", async () => {
+    const r = await makeRig({ ...QUIET });
+    let seen = 0;
+    r.filter.fn = (t) => !(/^DS [0-9A-F]{8} /.test(t) && ++seen === 1);
+    await r.agent.start();
+    await r.until(running(r));
+    const sid = r.agent.status().session?.id ?? "";
+    await r.run(190_000, 500);
+    const rows = r.qn.scalerIntervals(sid);
+    expect(rows.length).toBeGreaterThanOrEqual(1);
+    const row = rows[0] as (typeof rows)[number];
+    expect(row.endMs - row.startMs).toBeGreaterThan(55_000);
+    expect(row.endMs - row.startMs).toBeLessThan(65_000);
+    expect(row.resetBefore).toBe(true);
+    await r.stop();
+  }, 120_000);
+
+  it("a DS without its ST starts the next interval at the DS", async () => {
+    const r = await makeRig({ ...QUIET });
+    let seen = 0;
+    r.filter.fn = (t) => !(/^ST \d{4} /.test(t) && ++seen === 1);
+    await r.agent.start();
+    await r.until(running(r));
+    const sid = r.agent.status().session?.id ?? "";
+    await r.run(190_000, 500);
+    const rows = r.qn.scalerIntervals(sid);
+    expect(rows.length).toBeGreaterThanOrEqual(1);
+    const row = rows[0] as (typeof rows)[number];
+    expect(row.endMs - row.startMs).toBeGreaterThan(55_000);
+    expect(row.endMs - row.startMs).toBeLessThan(65_000);
+    expect(row.resetBefore).toBe(true);
+    expect(r.local.recentEvents(50).some((e) => e.code === "quarknet-unpaired-scalers")).toBe(true);
+    await r.stop();
+  }, 120_000);
+});
+
+describe("silent failures: host clock against GPS (finding 5)", () => {
+  it("host ahead of GPS: the offset is measured, reported, and minutes close on GPS time", async () => {
+    const r = await makeRig({ gpsValid: true, gpsSkewMs: -10_000 });
+    await r.agent.start();
+    await r.until(running(r));
+    const sid = r.agent.status().session?.id ?? "";
+    await r.run(260_000, 250);
+    const s = r.agent.status();
+    expect(s.clock.source).toBe("gps");
+    expect(s.clock.offsetMs).toBeLessThan(-9000);
+    expect(s.clock.offsetMs).toBeGreaterThan(-11_000);
+    expect(r.reporter.has("quarknet-host-clock-offset")).toBe(true);
+    const p = r.agent.panelStatus().clock;
+    expect(p.source).toBe("gps");
+    expect(p.synchronized).toBe(false);
+    const minutes = r.qn.minutes("qn-test", 0, MAXTS).filter((m) => m.timing === "full");
+    expect(minutes.length).toBeGreaterThanOrEqual(2);
+    for (const m of minutes) {
+      expect(m.coincidences).toBe(r.qn.triggersBetween(sid, m.ts, m.ts + MIN).length);
+    }
+    expect(s.lateItems).toBe(0);
+    await r.stop();
+  }, 120_000);
+
+  it("a small offset is reported but raises nothing", async () => {
+    const r = await makeRig({ gpsValid: true });
+    await r.agent.start();
+    await r.until(running(r));
+    await r.run(30_000, 250);
+    const s = r.agent.status();
+    expect(s.clock.source).toBe("gps");
+    expect(Math.abs(s.clock.offsetMs ?? 99_999)).toBeLessThan(1000);
+    expect(r.reporter.has("quarknet-host-clock-offset")).toBe(false);
+    await r.stop();
+  }, 60_000);
+
+  it("items that arrive for a minute already stored are counted and raise a condition; stored minutes are untouched", async () => {
+    const r = await makeRig({ ...QUIET });
+    await r.agent.start();
+    await r.until(running(r));
+    await r.run(200_000, 500);
+    const stored = r.qn.minutes("qn-test", 0, MAXTS);
+    expect(stored.length).toBeGreaterThanOrEqual(1);
+    const src = r.sources[0] as TestSource;
+    const old = r.now() - 150_000;
+    src.push(ev(0x20000000, 0x1f000000), old);
+    src.push(ev(0x20001000, 0x1f000000), old);
+    src.push(ev(0x20002000, 0x1f000000), old);
+    await r.run(1000, 250);
+    expect(r.agent.status().lateItems).toBeGreaterThanOrEqual(1);
+    expect(r.reporter.has("quarknet-late-items")).toBe(true);
+    const again = r.qn.minutes("qn-test", 0, MAXTS).slice(0, stored.length);
+    expect(again).toEqual(stored);
+    await r.stop();
+  }, 120_000);
+});
+
+describe("silent failures: API promises (findings 6, 7)", () => {
+  it("reconfigure rejects when the session did not start (superseded by a lost connection)", async () => {
+    const r = await makeRig();
+    await r.agent.start();
+    await r.until(running(r));
+    const next = { ...r.agent.status().session!.config, origin: "calibration" as const };
+    const outcome = r.agent.reconfigure(next, "calibration").then(
+      () => "resolved",
+      (e: unknown) => String(e),
+    );
+    r.sources[0]?.fail("usb unplugged");
+    await r.run(3000);
+    expect(await outcome).toMatch(/did not start/);
+    await r.until(running(r), 60_000); // the agent recovers on its own
+    await r.stop();
+  }, 60_000);
+
+  it("an unsolicited Syntax Err? is reported and does not touch a settled session", async () => {
+    const r = await makeRig({ ...QUIET });
+    await r.agent.start();
+    await r.until(running(r));
+    await r.run(5000, 250);
+    const id = r.agent.status().session?.id;
+    r.sources[0]?.push(" Syntax Err?", r.now());
+    await r.run(500);
+    expect(r.local.recentEvents(50).some((e) => e.code === "quarknet-board-error")).toBe(true);
+    expect(r.agent.status().session?.id).toBe(id);
+    expect(r.agent.status().phase).toBe("running");
+    await r.stop();
+  });
+
+  it("a Syntax Err? right after CE is a failed start: the session ends and the start is retried", async () => {
+    const r = await makeRig({ ...QUIET });
+    await r.agent.start();
+    await r.until(running(r));
+    const id = r.agent.status().session?.id ?? "";
+    r.sources[0]?.push(" Syntax Err?", r.now());
+    await r.run(300, 50);
+    expect(r.qn.getSession(id)?.endReason).toMatch(/Syntax Err/);
+    expect(r.agent.status().lastError?.code).toBe("quarknet-start-failed");
+    expect(r.local.recentEvents(50).some((e) => e.code === "quarknet-board-error")).toBe(true);
+    await r.until(() => running(r)() && r.agent.status().session?.id !== id, 60_000);
+    await r.stop();
+  }, 60_000);
+});
+
+describe("silent failures: sessions left open, status, bookkeeping (findings 8, 9, 10, 11, 12)", () => {
+  const cfg = {
+    activeChannels: [0, 1],
+    fold: 2,
+    gateTicks: 10,
+    thresholdsMv: { "0": 1, "1": 1, "2": 1, "3": 1 },
+    statusIntervalMin: 1,
+    origin: "default" as const,
+  };
+
+  it("a session a previous run left open ends at its newest recorded activity, not at restart time", async () => {
+    const r = await makeRig();
+    r.qn.insertSession({
+      id: "stale",
+      deviceId: "qn-test",
+      startedAt: 1000,
+      purpose: "science",
+      config: cfg,
+    });
+    r.qn.insertScalerInterval("stale", {
+      startMs: 2000,
+      endMs: 6000,
+      s: [1, 1, 1, 1, 1],
+      source: "ST",
+      resetBefore: false,
+    });
+    r.local.appendRawLines([
+      {
+        deviceId: "qn-test",
+        sessionId: "stale",
+        hostTs: 7000,
+        monotonicNs: "1",
+        text: "DS 00000001 00000001 00000001 00000001 00000001",
+        byteLength: 48,
+        flags: 0,
+      },
+    ]);
+    await r.agent.start();
+    const s = r.qn.getSession("stale");
+    expect(s?.endedAt).toBe(7000);
+    expect(s?.endReason).toMatch(/previous run/);
+    await r.stop();
+  });
+
+  it("panelStatus maps the session, restarts, clock and disk instead of constants", async () => {
+    const r = await makeRig({ gpsValid: true, withDisk: true });
+    await r.agent.start();
+    await r.until(running(r));
+    await r.run(10_000, 250);
+    const q = r.agent.status();
+    const p = r.agent.panelStatus();
+    expect(p.session?.id).toBe(q.session?.id);
+    expect(p.session?.startedAt).toBe(q.session?.startedAt);
+    expect(p.restarts).toBe(1);
+    expect(p.clock.source).toBe("gps");
+    expect(p.disk.level).toBe("ok");
+    expect(p.session?.counters.quarantinedLines).toBe(q.malformedLines);
+    await r.stop();
+  }, 60_000);
+
+  it("a write the port rejects is logged and marked in the raw layer", async () => {
+    const r = await makeRig({ ...QUIET });
+    await r.agent.start();
+    await r.until(running(r));
+    r.failWrite.add("DS");
+    await expect(r.agent.console("DS")).rejects.toThrow(/port write failed/);
+    expect(r.local.recentEvents(50).some((e) => e.code === "quarknet-write-failed")).toBe(true);
+    const rows = r.local
+      .rawLinesBetween(0, MAXTS, 100_000)
+      .filter((x) => x.text === "DS" && (x.flags & RAW_FLAG_MANUAL) !== 0);
+    expect(rows).toHaveLength(2);
+    expect(rows.filter((x) => (x.flags & RAW_FLAG_WRITE_FAILED) !== 0)).toHaveLength(1);
+    expect(rows.every((x) => (x.flags & RAW_FLAG_MANUAL) !== 0)).toBe(true);
+    await r.stop();
+  });
+
+  it("a minute that is already stored is counted and reported, not dropped silently", async () => {
+    const r = await makeRig({ ...QUIET });
+    // the first whole minute of the session: T0 is 30 s into a minute, the session starts a few s later
+    const firstWhole = T0 - 30_000 + MIN;
+    r.qn.insertMinute({
+      deviceId: "qn-test",
+      ts: firstWhole,
+      sessionId: "older",
+      coincidences: 99,
+      untimed: 0,
+      timing: "full",
+      orphans: 0,
+    });
+    await r.agent.start();
+    await r.until(running(r));
+    await r.run(170_000, 500);
+    expect(r.agent.status().duplicateMinutes).toBe(1);
+    expect(r.local.recentEvents(50).some((e) => e.code === "quarknet-duplicate-minute")).toBe(true);
+    expect(r.qn.minutes("qn-test", firstWhole, firstWhole + MIN)[0]?.coincidences).toBe(99);
+    await r.stop();
+  }, 60_000);
+
+  it("minute coverage starts when CE is acknowledged, not when the start sequence began", async () => {
+    const boundary = 1_700_000_040_000; // a minute edge
+    // Probe run: how long after the start of the sequence does the session row appear, and CE settle?
+    const probe = await makeRig({ t0: boundary - 3000 });
+    await probe.agent.start();
+    await probe.until(running(probe), 30_000, 10);
+    const dStart = (probe.agent.status().session?.startedAt ?? 0) - (boundary - 3000);
+    const dRunning = probe.now() - (boundary - 3000);
+    await probe.stop();
+    expect(dRunning - dStart).toBeGreaterThanOrEqual(100);
+    // Real run: the minute edge falls between the session row and the CE acknowledgement.
+    const t0 = boundary - Math.round((dStart + dRunning) / 2);
+    const r = await makeRig({ t0 });
+    await r.agent.start();
+    await r.until(running(r), 30_000, 10);
+    const startedAt = r.agent.status().session?.startedAt ?? 0;
+    expect(startedAt).toBeLessThan(boundary);
+    expect(r.now()).toBeGreaterThanOrEqual(boundary);
+    await r.run(140_000, 500);
+    const first = r.qn.minutes("qn-test", 0, MAXTS)[0];
+    expect(first?.ts).toBe(boundary + MIN); // the minute that began before CE was acknowledged is partial
+    await r.stop();
+  }, 60_000);
 });

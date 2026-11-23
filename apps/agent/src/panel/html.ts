@@ -1,4 +1,5 @@
 /** Minimal server-side HTML helpers for the panel. Every dynamic value is escaped. */
+import type { QnStatus } from "../quarknet/agent.js";
 import type { AgentStatus } from "../status.js";
 
 export function esc(value: unknown): string {
@@ -104,5 +105,66 @@ export function statusBody(s: AgentStatus): string {
       : `<h2>Session counters</h2><table>${Object.entries(s.session.counters)
           .map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`)
           .join("")}</table>`;
-  return `<h2>Alarms</h2>${conditions}<h2>State</h2><table>${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join("")}</table>${counters}`;
+  const qn = s.quarknet === undefined ? "" : quarknetBody(s.quarknet as QnStatus);
+  return `<h2>Alarms</h2>${conditions}<h2>State</h2><table>${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join("")}</table>${qn}${counters}`;
+}
+
+/** The QuarkNet block of the status page: what a person needs to know the data is whole. */
+export function quarknetBody(q: QnStatus): string {
+  const cls = (bad: boolean): string => (bad ? "warn" : "ok");
+  const hz = q.clock.hz === null ? "not measured yet" : `${(q.clock.hz / 1e6).toFixed(4)} MHz`;
+  const offset =
+    q.clock.offsetMs === null
+      ? "no GPS time yet"
+      : `${(q.clock.offsetMs / 1000).toFixed(2)} s (GPS minus host)`;
+  const gps =
+    q.gps.valid === null
+      ? "unknown"
+      : `${q.gps.valid ? "valid fix" : "no valid fix"}, ${esc(q.gps.satellites ?? "?")} satellites`;
+  const rows: [string, string][] = [
+    [
+      "Phase",
+      `<span class="${q.phase === "running" ? "ok" : q.phase === "error" ? "err" : "warn"}">${esc(q.phase)}</span>`,
+    ],
+    [
+      "Session",
+      q.session === null
+        ? "none"
+        : `${esc(q.session.id)} (${esc(q.session.purpose)}) since ${esc(fmtTime(q.session.startedAt))}`,
+    ],
+    [
+      "Last error",
+      q.lastError === null
+        ? '<span class="ok">none</span>'
+        : `<span class="err">${esc(q.lastError.code)}: ${esc(q.lastError.message)}</span> (${esc(fmtTime(q.lastError.at))})`,
+    ],
+    [
+      "Timing",
+      `${esc(q.timing.timedTriggers)} timed, ${esc(q.timing.untimedTriggers)} untimed${q.timing.reason === null ? "" : ` - <span class="warn">${esc(q.timing.reason)}</span>`}`,
+    ],
+    ["GPS", gps],
+    ["CPLD clock", esc(hz)],
+    ["Host clock against GPS", esc(offset)],
+    ["Triggers stored", esc(q.triggers)],
+    ["Orphan lines", `<span class="${cls(q.orphanLines > 0)}">${esc(q.orphanLines)}</span>`],
+    [
+      "Malformed lines",
+      `<span class="${cls(q.malformedLines > 0)}">${esc(q.malformedLines)}</span>`,
+    ],
+    [
+      "Minutes skipped (gaps)",
+      `<span class="${cls(q.gapMinutes > 0)}">${esc(q.gapMinutes)}</span>`,
+    ],
+    ["Partial minutes discarded", esc(q.discardedMinutes)],
+    ["Late items", `<span class="${cls(q.lateItems > 0)}">${esc(q.lateItems)}</span>`],
+    [
+      "Raw lines lost",
+      `<span class="${q.rawLinesLost > 0 ? "err" : "ok"}">${esc(q.rawLinesLost)}</span>`,
+    ],
+    [
+      "Duplicate minutes",
+      `<span class="${cls(q.duplicateMinutes > 0)}">${esc(q.duplicateMinutes)}</span>`,
+    ],
+  ];
+  return `<h2>QuarkNet</h2><table>${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join("")}</table>`;
 }

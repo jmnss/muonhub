@@ -43,6 +43,7 @@ export class QnMinuteBuilder {
   private discardedCount = 0;
   private lateCount = 0;
   private gapSkipped = 0;
+  private readonly lateTs = new Set<number>();
 
   constructor(private readonly o: { deviceId: string; sessionId: string }) {}
 
@@ -53,6 +54,13 @@ export class QnMinuteBuilder {
   /** Items that arrived for a minute already decided (emitted or skipped); never silently lost. */
   get late(): number {
     return this.lateCount;
+  }
+  /**
+   * Decided minutes (emitted or skipped) that later received items, oldest first. A stored minute
+   * is never rewritten (ADR-006), so these are the minutes whose stored value is known to be short.
+   */
+  get lateMinutes(): number[] {
+    return [...this.lateTs].sort((a, b) => a - b);
   }
   /** Minutes not emitted because they touched a coverage gap. */
   get gapMinutes(): number {
@@ -75,6 +83,7 @@ export class QnMinuteBuilder {
       // Inside the discarded first minute is expected; anything else is late.
       if (this.first !== null && m === floorMin(this.first) && this.first !== m) return null;
       this.lateCount += 1;
+      this.lateTs.add(m);
       return null;
     }
     let b = this.buckets.get(m);

@@ -42,10 +42,11 @@ import type { Reporter } from "../reporter.js";
 import type { AgentLineSource, SourceFactory } from "../sources/types.js";
 import { SourceSupervisor, type SourceState } from "../sources/supervisor.js";
 import { deviceLabel, type AgentStatus } from "../status.js";
-import { RAW_FLAG_MANUAL, RAW_FLAG_OUTGOING } from "../store/types.js";
+import { classifyDisk, type DiskLevel, type DiskProbe } from "../disk.js";
+import { RAW_FLAG_MANUAL, RAW_FLAG_OUTGOING, RAW_FLAG_WRITE_FAILED } from "../store/types.js";
 import type { LocalStore, RawLineRow } from "../store/types.js";
 import { TriggerAssembler, type AssembledTrigger } from "./assembler.js";
-import { CpldClock } from "./clock.js";
+import { CpldClock, NOMINAL_CPLD_HZ } from "./clock.js";
 import {
   classifyCommand,
   formatGateCommands,
@@ -89,12 +90,23 @@ const PAIR_WINDOW_MS = 5000;
 const END_QUERIES_MAX_MS = 10_000;
 const STOP_QUERIES_MAX_MS = 4000;
 const THROTTLE_MS = 30_000;
+/** Initialising lines of one power-up come as a burst; one reset is handled once per burst. */
+const RESET_BURST_MS = 2000;
+/** A counter that advances more than this beyond the host time between two lines did not run forward. */
+const COUNTER_TOLERANCE_MS = 10_000;
+/** The counter check only compares lines this close in host time (the 32-bit counter wraps every 172 s). */
+const COUNTER_MAX_GAP_MS = 60_000;
+/** Samples of (GPS - host) kept for the median, and the minimum before it is trusted. */
+const OFFSET_SAMPLES = 101;
+const OFFSET_MIN_SAMPLES = 5;
+const DEFAULT_DISK_INTERVAL_MS = 30_000;
 
 export type QnPhase = "idle" | "starting" | "running" | "error";
 
 export interface QnError {
   at: number;
-  code: "quarknet-start-failed" | "quarknet-config-mismatch";
+  code:
+    "quarknet-start-failed" | "quarknet-config-mismatch" | "raw-store-failed" | "storage-stopped";
   message: string;
 }
 
@@ -129,7 +141,11 @@ export interface QnStatus {
     startedAt: number;
     config: QnSessionConfig;
   } | null;
-  clock: { hz: number | null };
+  /**
+   * `hz`: CPLD clock measured from the 1PPS words. `offsetMs`: running median of (GPS time - host
+   * receive time) over timed triggers, `null` while there are too few (source then `null`).
+   */
+  clock: { hz: number | null; offsetMs: number | null; source: "gps" | null };
   gps: { valid: boolean | null; satellites: number | null };
   /** Why triggers have no GPS time (null while the last trigger was timed). */
   timing: { timedTriggers: number; untimedTriggers: number; reason: string | null };
@@ -144,6 +160,14 @@ export interface QnStatus {
   gapMinutes: number;
   /** Items that arrived for a minute already decided (never silently lost). */
   lateItems: number;
+  /** Decided minutes (stored or skipped) that received late items; stored minutes are never rewritten. */
+  lateMinutes: number[];
+  /** Lines the raw store could not take (and from which nothing was derived). */
+  rawLinesLost: number;
+  /** Complete minutes not stored because the database already held that minute. */
+  duplicateMinutes: number;
+  /** Board resets and counter discontinuities that ended a session. */
+  counterAnomalies: number;
   malformedLines: number;
   maintenanceMode: boolean;
 }
@@ -168,6 +192,10 @@ export interface QuarkNetAgentDeps {
   backoffMinMs?: number;
   backoffMaxMs?: number;
   newSessionId?: () => string;
+  /** Free-space probe (the same one the CosmicWatch agent uses); without it the disk is not watched. */
+  diskProbe?: DiskProbe;
+  disk?: { lowBytes: number; floorBytes: number };
+  diskIntervalMs?: number;
 }
 
 /** The sequence was superseded (connection lost, board reset, stop): not a failure to report. */
@@ -184,6 +212,14 @@ interface ActiveSession {
   seq: number;
   lastScalerAt: number | null;
   stSentAt: number;
+  /** False until the CE command was acknowledged: minute coverage starts then, not before. */
+  counting: boolean;
+  /** Host time coverage started (valid when `counting`). */
+  countingSince: number;
+  minutesStored: number;
+  /** Last distinct counter words (word 1, word 10) with their host receive time. */
+  lastTrigger: { v: number; host: number } | null;
+  lastPps: { v: number; host: number } | null;
   /** Set when the session is being ended: no more derived rows. */
   closing: boolean;
 }
@@ -196,6 +232,7 @@ interface BoardView {
 }
 
 const KEYS = ["0", "1", "2", "3"] as const;
+const hex8 = (n: number): string => (n >>> 0).toString(16).toUpperCase().padStart(8, "0");
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** The commands that apply a session configuration, in order (throws RangeError when invalid). */
@@ -271,6 +308,22 @@ export class QuarkNetAgent {
   private discardedBase = 0;
   private gapBase = 0;
   private lateBase = 0;
+  private prevHostTs = 0;
+  private lastResetAt = Number.NEGATIVE_INFINITY;
+  private lastConfigCmdAt = Number.NEGATIVE_INFINITY;
+  private rawLost = 0;
+  private rawFailed = false;
+  private storageHalted = false;
+  private diskFree: number | null = null;
+  private diskLevel: DiskLevel = "ok";
+  private diskTimer: NodeJS.Timeout | null = null;
+  private restarts = 0;
+  private duplicates = 0;
+  private anomalies = 0;
+  private offsets: number[] = [];
+  private offsetMs: number | null = null;
+  private lateSeen = 0;
+  private lateMinutesBase: number[] = [];
   private readonly throttle = new Map<string, number>();
   private readonly listeners = new Set<(e: QnAgentEvent) => void>();
   private readonly rawListeners = new Set<(line: FramedLine) => void>();
@@ -297,6 +350,7 @@ export class QuarkNetAgent {
         await src.write(text);
       },
       onOutgoing: (text, origin) => this.onOutgoing(text, origin),
+      onWriteFailed: (text, origin, error) => this.onWriteFailed(text, origin, error),
       onUnsolicited: (line) => this.onUnsolicited(line),
       onError: (error, command) => {
         this.reporter.report("warn", "quarknet-command-failed", error.message, { command });
@@ -352,12 +406,25 @@ export class QuarkNetAgent {
     return QUARKNET_6000;
   }
 
-  start(): Promise<void> {
+  async start(): Promise<void> {
     this.closeStaleSessions();
+    try {
+      this.restarts = Number(this.localStore.getMeta("restarts") ?? "0") + 1;
+      this.localStore.setMeta("restarts", String(this.restarts));
+    } catch (error) {
+      this.reporter.report("warn", "quarknet-restart-count-failed", errorText(error));
+    }
     this.advanceTimer = setInterval(() => this.advanceMinutes(), ADVANCE_EVERY_MS);
     this.advanceTimer.unref();
+    if (this.d.diskProbe !== undefined) {
+      this.diskTimer = setInterval(
+        () => void this.checkDisk(),
+        this.d.diskIntervalMs ?? DEFAULT_DISK_INTERVAL_MS,
+      );
+      this.diskTimer.unref();
+      await this.checkDisk();
+    }
     this.supervisor.start();
-    return Promise.resolve();
   }
 
   async stop(): Promise<void> {
@@ -374,6 +441,8 @@ export class QuarkNetAgent {
     );
     if (this.advanceTimer !== null) clearInterval(this.advanceTimer);
     this.advanceTimer = null;
+    if (this.diskTimer !== null) clearInterval(this.diskTimer);
+    this.diskTimer = null;
     await this.supervisor.stop();
     this.controller.abortAll("agent stopped");
     this.resolveFinished();
@@ -394,7 +463,17 @@ export class QuarkNetAgent {
       this.cancelRetry();
       const outcome = await this.startSequence("apply");
       if (outcome !== null) throw outcome;
+      this.requireRunning();
     });
+  }
+
+  /** `startSequence` resolves `null` when it was superseded: the caller must not report success then. */
+  private requireRunning(): void {
+    if (this.session === null || this.phase !== "running") {
+      throw new Error(
+        "the new session did not start (superseded by a lost connection, a board reset or a stop)",
+      );
+    }
   }
 
   /**
@@ -425,6 +504,7 @@ export class QuarkNetAgent {
       const outcome = await this.startSequence("adopt");
       if (failure !== null) throw failure;
       if (outcome !== null) throw outcome;
+      this.requireRunning();
       return response;
     });
   }
@@ -443,7 +523,11 @@ export class QuarkNetAgent {
         s === null
           ? null
           : { id: s.id, purpose: s.purpose, startedAt: s.startedAt, config: s.config },
-      clock: { hz: s?.clock.hz ?? null },
+      clock: {
+        hz: s?.clock.hz ?? null,
+        offsetMs: this.offsetMs,
+        source: this.offsetMs === null ? null : "gps",
+      },
       gps: { valid: this.gpsValid, satellites: this.satellites },
       timing: {
         timedTriggers: this.timed,
@@ -458,6 +542,10 @@ export class QuarkNetAgent {
       discardedMinutes: this.discardedBase + (builder?.discarded ?? 0),
       gapMinutes: this.gapBase + (builder?.gapMinutes ?? 0),
       lateItems: this.lateBase + (builder?.late ?? 0),
+      lateMinutes: [...this.lateMinutesBase, ...(builder?.lateMinutes ?? [])],
+      rawLinesLost: this.rawLost,
+      duplicateMinutes: this.duplicates,
+      counterAnomalies: this.anomalies,
       malformedLines: this.malformed,
       maintenanceMode: this.d.config.maintenanceMode,
     };
@@ -499,7 +587,7 @@ export class QuarkNetAgent {
     return {
       version: this.d.version,
       startedAt: this.startedAt,
-      restarts: 0,
+      restarts: this.restarts,
       now,
       device: {
         description: this.supervisor.description,
@@ -510,7 +598,25 @@ export class QuarkNetAgent {
       },
       deviceType: { id: QUARKNET_6000.id, version: QUARKNET_6000.version },
       streamId: null,
-      session: null,
+      session:
+        q.session === null
+          ? null
+          : {
+              id: q.session.id,
+              startedAt: q.session.startedAt,
+              counters: {
+                completeMinutes: this.session?.minutesStored ?? 0,
+                discardedPartialMinutes: this.session?.builder.discarded ?? 0,
+                quarantinedLines: q.malformedLines,
+                eventIdGaps: 0,
+                quarantinedRecords: 0,
+                clockAnomalies: q.counterAnomalies,
+                droppedLiveBatches: 0,
+                droppedHeartbeats: 0,
+                parkedItems: counts.parked,
+                restarts: this.restarts,
+              },
+            },
       lastMinute: last === null ? null : { ts: last.ts, n: last.coincidences, liveSource: "none" },
       rawRatePerMin: last?.coincidences ?? null,
       heldMinutes: 0,
@@ -525,8 +631,16 @@ export class QuarkNetAgent {
         rejectedCount: 0,
       },
       live: { droppedLiveBatches: 0, droppedHeartbeats: 0, pruneErrors: 0, lastHeartbeatAt: null },
-      clock: { synchronized: false, source: "not probed", offsetMs: 0, holding: false },
-      disk: { freeBytes: null, level: "ok" },
+      clock:
+        q.clock.offsetMs === null
+          ? { synchronized: false, source: "no GPS time yet", offsetMs: 0, holding: false }
+          : {
+              synchronized: Math.abs(q.clock.offsetMs) <= MINUTE_LAG_MS,
+              source: "gps",
+              offsetMs: q.clock.offsetMs,
+              holding: false,
+            },
+      disk: { freeBytes: this.diskFree, level: this.diskLevel },
       rawLines: this.localStore.rawLineCount(),
       conditions: this.reporter.list(),
       panel: { enabled: panel !== undefined, state: panel?.state ?? "off" },
@@ -569,7 +683,8 @@ export class QuarkNetAgent {
     const lines = this.framer.push(bytes, host, mono.toString());
     if (lines.length === 0) return;
     const sessionId = this.session?.id ?? null;
-    this.appendRaw(
+    // A line the raw layer could not take is never derived from (ADR-006): it is counted as lost.
+    const stored = this.appendRaw(
       lines.map((l) => ({
         deviceId: this.d.deviceId,
         sessionId,
@@ -581,6 +696,7 @@ export class QuarkNetAgent {
         ...(l.rawBytes === undefined ? {} : { rawBytes: l.rawBytes }),
       })),
     );
+    if (!stored) return;
     for (const line of lines) {
       for (const fn of this.rawListeners) {
         try {
@@ -591,7 +707,7 @@ export class QuarkNetAgent {
           });
         }
       }
-      this.lastHostTs = line.hostTs;
+      this.noteLineTime(line.hostTs);
       try {
         this.controller.feed(line.text);
       } catch (error) {
@@ -632,7 +748,9 @@ export class QuarkNetAgent {
   private onOutgoing(text: string, origin: CommandOrigin): void {
     const st = /^ST\s+(\d+)\s+\d+$/i.exec(text);
     if (st !== null) this.stMode = Number(st[1]);
-    this.appendRaw([
+    if (classifyCommand(text) !== "query") this.lastConfigCmdAt = this.now();
+    // A command that cannot be recorded is not sent: the controller rejects it (see its onOutgoing).
+    const recorded = this.appendRaw([
       {
         deviceId: this.d.deviceId,
         sessionId: this.session?.id ?? null,
@@ -643,22 +761,163 @@ export class QuarkNetAgent {
         flags: RAW_FLAG_OUTGOING | (origin === "manual" ? RAW_FLAG_MANUAL : 0),
       },
     ]);
+    if (!recorded) throw new Error(`raw store failed: "${text}" was not sent to the board`);
     if (origin === "manual") {
       this.reporter.report("info", "quarknet-console", `console command: ${text}`);
     }
   }
 
-  private appendRaw(rows: RawLineRow[]): void {
+  /**
+   * Stores rows in the raw layer. Returns false when they could not be stored: the caller must
+   * then not derive anything from them. A failing raw store stops acquisition (as the CosmicWatch
+   * pipeline does): the lines are counted in `rawLinesLost`, `raw-store-failed` is raised, the
+   * session ends and the source stops; the disk check resumes it when the store works again.
+   */
+  private appendRaw(rows: RawLineRow[]): boolean {
+    if (this.rawFailed) {
+      this.rawLost += rows.length;
+      return false;
+    }
     try {
       this.localStore.appendRawLines(rows);
+      return true;
     } catch (error) {
-      this.throttled("raw-store-failed", () =>
-        this.reporter.report("error", "raw-store-failed", "could not store raw lines", {
-          error: errorText(error),
-          lines: rows.length,
-        }),
+      this.rawLost += rows.length;
+      this.rawFailed = true;
+      this.haltStorage(
+        "raw-store-failed",
+        `raw store failed (${String(rows.length)} lines not stored): ${errorText(error)}`,
       );
+      return false;
     }
+  }
+
+  /** Stops acquisition cleanly: session ended with the reason, source stopped, condition raised. */
+  private haltStorage(code: "raw-store-failed" | "storage-stopped", reason: string): void {
+    if (this.storageHalted || this.stopping) return;
+    this.storageHalted = true;
+    this.cancelRetry();
+    this.epoch += 1;
+    this.phase = "error";
+    const failure: QnError = { at: this.now(), code, message: reason };
+    this.lastError = failure;
+    this.reporter.raise(code, `acquisition stopped: ${reason}`);
+    this.emit({ kind: "error", error: failure });
+    this.controller.abortAll(reason);
+    void this.enqueue(async () => {
+      try {
+        await this.endSession(reason, false, 0, this.lastHostTs);
+      } catch (error) {
+        // The store may be unusable: the session stays open there and the next start closes it.
+        this.session = null;
+        this.reporter.report("error", "quarknet-end-failed", errorText(error));
+      }
+      await this.supervisor.stop();
+    }).catch((error: unknown) => {
+      this.reporter.report("error", "quarknet-end-failed", errorText(error));
+    });
+  }
+
+  private async checkDisk(): Promise<void> {
+    const probe = this.d.diskProbe;
+    const limits = this.d.disk;
+    if (probe === undefined || limits === undefined) return;
+    let free: number;
+    try {
+      free = await probe.freeBytes();
+    } catch (error) {
+      this.reporter.report("warn", "disk-probe-failed", "cannot read free disk space", {
+        error: errorText(error),
+      });
+      return;
+    }
+    this.diskFree = free;
+    const level = classifyDisk(free, limits.lowBytes, limits.floorBytes);
+    this.diskLevel = level;
+    if (level === "ok") this.reporter.clear("disk-low");
+    else
+      this.reporter.raise("disk-low", `disk low: ${String(Math.round(free / 1e6))} MB free`, {
+        free,
+      });
+    if (level === "floor") {
+      this.haltStorage(
+        "storage-stopped",
+        `disk below the hard floor: ${String(Math.round(free / 1e6))} MB free`,
+      );
+    } else if (level === "ok" && this.storageHalted && !this.stopping) {
+      this.tryResume();
+    }
+  }
+
+  private tryResume(): void {
+    try {
+      this.localStore.setMeta("resume-probe", String(this.now()));
+    } catch (error) {
+      this.reporter.report("warn", "resume-failed", "the local store is still not writable", {
+        error: errorText(error),
+      });
+      return;
+    }
+    this.storageHalted = false;
+    this.rawFailed = false;
+    this.reporter.clear("raw-store-failed");
+    this.reporter.clear("storage-stopped");
+    this.lastError = null;
+    this.phase = "idle";
+    this.supervisor.start();
+    this.reporter.report(
+      "info",
+      "quarknet-acquisition-resumed",
+      "storage available again; acquisition resumed",
+    );
+  }
+
+  private onWriteFailed(text: string, origin: CommandOrigin, error: Error): void {
+    // The command was recorded as outgoing before the write: a second row says it never reached the board.
+    this.appendRaw([
+      {
+        deviceId: this.d.deviceId,
+        sessionId: this.session?.id ?? null,
+        hostTs: this.now(),
+        monotonicNs: process.hrtime.bigint().toString(),
+        text,
+        byteLength: Buffer.byteLength(text) + 1,
+        flags:
+          RAW_FLAG_OUTGOING | RAW_FLAG_WRITE_FAILED | (origin === "manual" ? RAW_FLAG_MANUAL : 0),
+      },
+    ]);
+    this.reporter.report(
+      "error",
+      "quarknet-write-failed",
+      `the write of "${text}" to the device failed; it did not reach the board`,
+      { command: text, origin, error: error.message },
+    );
+  }
+
+  /** Remembers the host time of each received line (the previous one is the "last seen alive" time). */
+  private noteLineTime(host: number): void {
+    const s = this.session;
+    if (s !== null && !s.closing && s.counting && this.phase === "running") {
+      // The board is expected to speak at least once per status interval (the periodic ST).
+      const quietMs = Math.max(90_000, 1.5 * s.config.statusIntervalMin * 60_000);
+      const prev = Math.max(this.lastHostTs, s.countingSince);
+      if (host - prev > quietMs) {
+        s.builder.gap(this.tl(prev), this.tl(host));
+        this.reporter.report(
+          "warn",
+          "quarknet-board-silent",
+          `no line from the board for ${String(Math.round((host - prev) / 1000))} s; no minute is recorded for that span`,
+        );
+      }
+    }
+    this.prevHostTs = this.lastHostTs;
+    this.lastHostTs = host;
+  }
+
+  /** Host time on the minute timeline: shifted to GPS time when the host clock is far from it. */
+  private tl(host: number): number {
+    const o = this.offsetMs;
+    return o !== null && Math.abs(o) > MINUTE_LAG_MS ? host + o : host;
   }
 
   /** Runs `fn` at most once per THROTTLE_MS for `key` (a flood of one failure is one event). */
@@ -677,6 +936,7 @@ export class QuarkNetAgent {
       if (line.kind === "event") this.handleEvent(line.words);
       else if (line.kind === "response") this.onResponse(line.response);
       else if (line.kind === "malformed") this.onMalformed(line.text, line.reason);
+      this.noteLate();
     } catch (error) {
       this.throttled("derive-failed", () =>
         this.reporter.report(
@@ -695,11 +955,12 @@ export class QuarkNetAgent {
     const s = this.session;
     if (w.trigger === 0 && w.pps === 0 && w.edges.every((e) => e === 0)) {
       // Initialising line: the board was reset. Not data.
-      if (s !== null && !s.closing && this.phase === "running") this.onBoardReset();
+      this.onResetLine();
       return;
     }
     if (s === null || s.closing) return; // between sessions: kept in the raw layer only
     const host = this.lastHostTs;
+    if (this.counterJumped(s, w, host)) return;
     this.gpsValid = w.gpsValid;
     this.satellites = w.satellites;
     s.clock.observe(w.pps, host);
@@ -710,11 +971,61 @@ export class QuarkNetAgent {
     this.storeOrphans(s, host);
   }
 
+  /**
+   * FR2 Integrity: the trigger counter (word 1) and the 1PPS counter (word 10) only run forward and
+   * wrap at 2^32 (a rollover is not a reset). Between two lines less than a minute apart on the host
+   * clock the counter cannot advance by much more than the host time: if it did (a jump back, or to
+   * an unrelated value) the board was reset without `00000000` lines, and the session ends.
+   * Lines that arrive late (host time not increasing) are not compared.
+   */
+  private counterJumped(s: ActiveSession, w: EventWords, host: number): boolean {
+    const hz = s.clock.hz ?? NOMINAL_CPLD_HZ;
+    const ahead = (prev: { v: number; host: number } | null, v: number): boolean => {
+      if (prev === null) return false;
+      const gap = host - prev.host;
+      if (gap < 0 || gap > COUNTER_MAX_GAP_MS) return false;
+      return (((v - prev.v) >>> 0) / hz) * 1000 > gap + COUNTER_TOLERANCE_MS;
+    };
+    const trig = ahead(s.lastTrigger, w.trigger);
+    const pps = s.lastPps !== null && w.pps !== s.lastPps.v && ahead(s.lastPps, w.pps);
+    if (trig || pps) {
+      this.anomalies += 1;
+      this.restartSession(
+        "counter discontinuity",
+        "quarknet-counter-discontinuity",
+        `${trig ? "trigger" : "1PPS"} counter jumped without a reset (previous ${hex8(trig ? (s.lastTrigger?.v ?? 0) : (s.lastPps?.v ?? 0))}, now ${hex8(trig ? w.trigger : w.pps)}); the session ends`,
+      );
+      return true;
+    }
+    s.lastTrigger = { v: w.trigger, host };
+    if (s.lastPps === null || w.pps !== s.lastPps.v) s.lastPps = { v: w.pps, host };
+    return false;
+  }
+
   private storeOrphans(s: ActiveSession, host: number): void {
     const orphans = this.assembler.takeOrphans();
     if (orphans.length === 0) return;
     this.store.insertOrphan(s.id, host, orphans);
-    for (let i = 0; i < orphans.length; i++) s.builder.addOrphan(host);
+    if (s.counting) for (let i = 0; i < orphans.length; i++) s.builder.addOrphan(this.tl(host));
+  }
+
+  /** Running median of (GPS - host) over timed triggers; raises a condition when the clocks disagree. */
+  private noteOffset(gpsMs: number, hostMs: number): void {
+    this.offsets.push(gpsMs - hostMs);
+    if (this.offsets.length > OFFSET_SAMPLES) this.offsets.shift();
+    if (this.offsets.length < OFFSET_MIN_SAMPLES) return;
+    const sorted = [...this.offsets].sort((a, b) => a - b);
+    this.offsetMs = sorted[Math.floor(sorted.length / 2)] as number;
+    const off = Math.abs(this.offsetMs);
+    if (off > MINUTE_LAG_MS) {
+      this.reporter.raise(
+        "quarknet-host-clock-offset",
+        `the host clock is ${(Math.abs(this.offsetMs) / 1000).toFixed(1)} s ${this.offsetMs < 0 ? "ahead of" : "behind"} GPS time; minutes are closed on GPS time (fix the host clock: NTP)`,
+        { offsetMs: this.offsetMs },
+      );
+    } else if (off <= MINUTE_LAG_MS / 2) {
+      this.reporter.clear("quarknet-host-clock-offset");
+    }
   }
 
   private storeTrigger(s: ActiveSession, t: AssembledTrigger, hostTs: number): void {
@@ -732,8 +1043,9 @@ export class QuarkNetAgent {
       truncated: t.truncated,
       decoderVersion: DECODER_VERSION,
     });
-    s.builder.addTrigger(gpsMs, hostTs);
+    if (s.counting) s.builder.addTrigger(gpsMs, gpsMs === null ? this.tl(hostTs) : hostTs);
     this.triggers += 1;
+    if (gpsMs !== null) this.noteOffset(gpsMs, hostTs);
     if (gpsMs === null) {
       this.untimed += 1;
       this.untimedReason = !first.gpsValid
@@ -777,8 +1089,12 @@ export class QuarkNetAgent {
     if (r.type === "status") {
       this.gpsValid = r.gpsValid;
       this.satellites = r.satellites;
+      // An earlier ST that never got its DS: the counters were reset at that display anyway.
+      if (this.pendingStatus !== null) this.dropPendingStatus();
       this.pendingStatus = { at: host, r };
-      this.session?.builder.addEnv(host, r.pressureMbar, r.temperatureC);
+      const s = this.session;
+      if (s !== null && !s.closing && s.counting)
+        s.builder.addEnv(this.tl(host), r.pressureMbar, r.temperatureC);
     } else if (r.type === "gps") {
       this.gpsValid = r.valid;
       this.satellites = r.satellites;
@@ -787,6 +1103,11 @@ export class QuarkNetAgent {
       this.pendingStatus = null;
       if (st !== null && host - st.at <= PAIR_WINDOW_MS) this.onScalerRow(r.s, host);
       else {
+        // The counters were reset at this display (`ST 3`): the next row starts here, and an ST
+        // that was left waiting too long is a missed pair as well.
+        const s = this.session;
+        if (st !== null && s !== null && !s.closing) s.lastScalerAt = st.at;
+        if (s !== null && !s.closing) s.lastScalerAt = host;
         this.throttled("unpaired-scalers", () =>
           this.reporter.report(
             "warn",
@@ -795,6 +1116,54 @@ export class QuarkNetAgent {
           ),
         );
       }
+    } else if (r.type === "error") {
+      this.onBoardError(r.text);
+    }
+  }
+
+  /** An ST line whose DS never came: the next interval starts at that ST, not at the one before. */
+  private dropPendingStatus(): void {
+    const st = this.pendingStatus;
+    this.pendingStatus = null;
+    if (st === null) return;
+    const s = this.session;
+    if (s !== null && !s.closing) s.lastScalerAt = st.at;
+    this.throttled("unpaired-status", () =>
+      this.reporter.report(
+        "warn",
+        "quarknet-unpaired-status",
+        "an ST line came without its DS line; the scaler row for that display is missing",
+      ),
+    );
+  }
+
+  /** The board said "Syntax Err?" with no command waiting for it. */
+  private onBoardError(text: string): void {
+    this.reporter.report(
+      "warn",
+      "quarknet-board-error",
+      `the board answered "${text.trim()}" with no command pending`,
+    );
+    const s = this.session;
+    if (
+      this.phase === "running" &&
+      s !== null &&
+      !s.closing &&
+      this.now() - this.lastConfigCmdAt <= 1000
+    ) {
+      // Right after CE or a configuration command: the board did not take it, so counting cannot be trusted.
+      const error = new Error(
+        `the board answered "${text.trim()}" right after a configuration command`,
+      );
+      s.closing = true;
+      this.epoch += 1;
+      this.controller.abortAll("board error");
+      void this.enqueue(async () => {
+        await this.endSession(`start failed: ${error.message}`, false, 0);
+        this.failStart(error, false);
+      }).catch((e: unknown) => {
+        this.reporter.report("error", "quarknet-start-failed", errorText(e));
+      });
     }
   }
 
@@ -833,19 +1202,36 @@ export class QuarkNetAgent {
     this.emit({ kind: "scalers", ...reading });
   }
 
-  private onBoardReset(): void {
-    this.reporter.report(
-      "warn",
+  /** One `00000000` initialising line (a power-up sends several at once: handled once per burst). */
+  private onResetLine(): void {
+    const at = this.lastHostTs;
+    const inBurst = at >= this.lastResetAt && at - this.lastResetAt < RESET_BURST_MS;
+    this.lastResetAt = at;
+    if (inBurst || this.stopping || this.source === null) return;
+    // Also while the start sequence runs: the board it was talking to is no longer the same.
+    if (this.phase !== "running" && this.phase !== "starting") return;
+    if (this.session?.closing === true) return;
+    this.anomalies += 1;
+    // The board was off (or deaf) after the last line it sent before the reset.
+    this.restartSession(
+      "board reset",
       "quarknet-board-reset",
       "the board was reset (initialising lines)",
+      this.prevHostTs,
     );
+  }
+
+  /** Ends the session now (reason) and runs a new start sequence; `lostAfter` marks silence before it. */
+  private restartSession(reason: string, code: string, message: string, lostAfter?: number): void {
+    this.reporter.report("warn", code, message);
     const s = this.session;
     if (s !== null) s.closing = true;
     this.epoch += 1;
-    this.controller.abortAll("board reset");
+    this.controller.abortAll(reason);
     void this.enqueue(async () => {
-      await this.endSession("board reset", false, 0);
-      if (this.source !== null && !this.stopping) await this.startSequence("apply");
+      await this.endSession(reason, false, 0, lostAfter);
+      if (this.source !== null && !this.stopping && !this.storageHalted)
+        await this.startSequence("apply");
     }).catch((error: unknown) => {
       this.reporter.report("error", "quarknet-start-failed", errorText(error));
     });
@@ -864,9 +1250,11 @@ export class QuarkNetAgent {
 
   private closeStaleSessions(): void {
     for (const s of this.store.openSessions()) {
+      // The agent was not recording after the newest thing it stored: end the session there.
+      const endAt = Math.max(s.startedAt, this.store.lastActivityAt(s.id) ?? s.startedAt);
       this.store.endSession(
         s.id,
-        this.now(),
+        endAt,
         "agent restarted: the previous run did not close this session",
       );
       this.reporter.report(
@@ -934,7 +1322,6 @@ export class QuarkNetAgent {
       this.store.insertSession(session);
       inserted = session;
       const builder = new QnMinuteBuilder({ deviceId: this.d.deviceId, sessionId: session.id });
-      builder.advance(at); // marks the start of coverage: the first partial minute is discarded
       this.session = {
         id: session.id,
         purpose: session.purpose,
@@ -945,6 +1332,11 @@ export class QuarkNetAgent {
         seq: 0,
         lastScalerAt: null,
         stSentAt,
+        counting: false,
+        countingSince: at,
+        minutesStored: 0,
+        lastTrigger: null,
+        lastPps: null,
         closing: false,
       };
       this.openHost = null;
@@ -954,6 +1346,14 @@ export class QuarkNetAgent {
       this.emit({ kind: "session-start", session });
       await this.step(epoch, "CE");
 
+      // Coverage starts when the board acknowledged CE (not when the sequence began): the first
+      // partial minute is discarded from here.
+      const active = this.session as ActiveSession | null;
+      if (active !== null && active.id === session.id) {
+        active.counting = true;
+        active.countingSince = this.now();
+        builder.advance(this.tl(active.countingSince));
+      }
       this.phase = "running";
       this.lastError = null;
       this.reporter.clear("quarknet-start-failed");
@@ -1143,11 +1543,16 @@ export class QuarkNetAgent {
       );
     }
     this.openHost = null;
-    if (lostAfter !== undefined && lostAfter > 0 && at > lostAfter) s.builder.gap(lostAfter, at);
-    this.storeMinutes(s.builder.close(at));
+    if (s.counting) {
+      if (lostAfter !== undefined && lostAfter > 0 && at > lostAfter)
+        s.builder.gap(this.tl(lostAfter), this.tl(at));
+      this.storeMinutes(s.builder.close(this.tl(at)), s);
+    }
+    this.noteLate();
     this.discardedBase += s.builder.discarded;
     this.gapBase += s.builder.gapMinutes;
     this.lateBase += s.builder.late;
+    this.lateMinutesBase.push(...s.builder.lateMinutes);
     this.store.endSession(s.id, at, reason);
     this.session = null;
     if (this.phase === "running") this.phase = "idle";
@@ -1185,10 +1590,16 @@ export class QuarkNetAgent {
   // ── minutes ────────────────────────────────────────────────────────────────────────────────
 
   private advanceMinutes(): void {
+    const pending = this.pendingStatus;
+    if (pending !== null && this.now() - pending.at > PAIR_WINDOW_MS) this.dropPendingStatus();
     const s = this.session;
-    if (s === null || s.closing) return;
+    if (s === null || s.closing || !s.counting) return;
     try {
-      this.storeMinutes(s.builder.advance(this.now() - MINUTE_LAG_MS));
+      // Never past the last line the board sent: the periodic ST is its sign of life, so a silent
+      // board does not turn into zero-count minutes (a later `gap` could not take them back).
+      const upTo = Math.min(this.now() - MINUTE_LAG_MS, Math.max(this.lastHostTs, s.countingSince));
+      this.storeMinutes(s.builder.advance(this.tl(upTo)), s);
+      this.noteLate();
     } catch (error) {
       this.throttled("minute-failed", () =>
         this.reporter.report(
@@ -1200,11 +1611,37 @@ export class QuarkNetAgent {
     }
   }
 
-  private storeMinutes(minutes: QnMinute[]): void {
+  /** Items that arrived for a minute already decided: counted, and a condition says which minutes. */
+  private noteLate(): void {
+    const late = this.lateBase + (this.session?.builder.late ?? 0);
+    if (late <= this.lateSeen) return;
+    this.lateSeen = late;
+    const minutes = [...this.lateMinutesBase, ...(this.session?.builder.lateMinutes ?? [])];
+    this.reporter.raise(
+      "quarknet-late-items",
+      `${String(late)} items arrived after their minute was decided; those minutes (${minutes
+        .slice(-5)
+        .map((m) => new Date(m).toISOString())
+        .join(", ")}) are stored short or skipped, never rewritten`,
+      { late, minutes: minutes.slice(-20) },
+    );
+  }
+
+  private storeMinutes(minutes: QnMinute[], s: ActiveSession): void {
     for (const m of minutes) {
       if (this.store.insertMinute(m) === "stored") {
+        s.minutesStored += 1;
         this.lastMinute = m;
         this.emit({ kind: "minute", minute: m });
+      } else {
+        // The database already holds this minute (an earlier session covered it): the stored one wins.
+        this.duplicates += 1;
+        this.reporter.report(
+          "warn",
+          "quarknet-duplicate-minute",
+          `minute ${new Date(m.ts).toISOString()} was already stored; the new value was not written`,
+          { ts: m.ts, coincidences: m.coincidences },
+        );
       }
     }
   }

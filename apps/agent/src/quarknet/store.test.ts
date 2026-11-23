@@ -169,3 +169,22 @@ describe("QuarkNetStore", () => {
     expect(s.openSessions().map((x) => x.id)).toEqual(["b"]);
   });
 });
+
+describe("lastActivityAt", () => {
+  it("is the newest host time among triggers, orphans and scaler intervals; null when none", async () => {
+    const st = await mk(); // no raw_lines table in this database
+    st.insertSession(session());
+    expect(st.lastActivityAt("s1")).toBeNull();
+    st.insertScalerInterval("s1", {
+      startMs: 1000,
+      endMs: 9000,
+      s: [1, 2, 3, 4, 5],
+      source: "ST",
+      resetBefore: false,
+    });
+    expect(st.lastActivityAt("s1")).toBe(9000);
+    st.insertOrphan("s1", 12_000, [words(5)]);
+    expect(st.lastActivityAt("s1")).toBe(12_000);
+    expect(st.lastActivityAt("other")).toBeNull();
+  });
+});
