@@ -1,4 +1,5 @@
 /** Client side of the control socket (`muonhub-agent status`). */
+import { existsSync } from "node:fs";
 import { request } from "node:http";
 
 export function fetchControlStatus(socketPath: string): Promise<string> {
@@ -39,6 +40,9 @@ export function fetchControlStatus(socketPath: string): Promise<string> {
 
 /** Does a daemon answer on its control socket? `denied`: the socket exists but we may not use it. */
 export function probeControlSocket(socketPath: string): Promise<"answers" | "absent" | "denied"> {
+  // A socket that is not on disk is absent, whatever error connecting would give (a path longer
+  // than a Unix socket allows fails with EINVAL/ENAMETOOLONG, not ENOENT).
+  if (!existsSync(socketPath)) return Promise.resolve("absent");
   return new Promise((resolve) => {
     const req = request(
       { socketPath, path: "/status.json", method: "GET", timeout: 2000 },

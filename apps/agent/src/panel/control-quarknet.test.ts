@@ -80,6 +80,11 @@ describe("control socket: QuarkNet endpoints", () => {
     expect(await probeControlSocket(join(dir, "none.sock"))).toBe("absent");
   });
 
+  it("probe says absent for a missing socket whose path is too long for a Unix socket", async () => {
+    const long = join(dir, "x".repeat(120), "control.sock");
+    expect(await probeControlSocket(long)).toBe("absent");
+  });
+
   it("console: CR/LF is a 400 and nothing is written to the board", async () => {
     const { rig, client, sock } = await setup();
     const writesBefore = rig.writes.length;
