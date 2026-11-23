@@ -103,6 +103,16 @@ function openSerial(options: SerialSourceOptions): Promise<AgentLineSource> {
             });
           },
         }),
+        write: (text: string) =>
+          new Promise<void>((res, rej) => {
+            port.write(text, (writeError) => {
+              if (writeError) {
+                rej(writeError);
+                return;
+              }
+              port.drain((drainError) => (drainError ? rej(drainError) : res()));
+            });
+          }),
         close: () =>
           new Promise<void>((res) => {
             if (!port.isOpen) {

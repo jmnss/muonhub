@@ -13,6 +13,8 @@ export interface AgentChunk extends SourceLine {
 
 export interface AgentLineSource extends AsyncIterable<AgentChunk> {
   close(): Promise<void>;
+  /** Writes raw text to the device and waits for it to drain. Absent on read-only sources. */
+  write?(text: string): Promise<void>;
   /** True for the virtual detector: the session is labelled synthetic (spec 0086). */
   readonly synthetic?: boolean;
 }

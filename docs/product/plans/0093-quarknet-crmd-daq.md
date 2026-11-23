@@ -335,15 +335,19 @@ expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
     queue. Commands with no expected reply (`CE`, `CD`, `TL`, `WC`, `RB`, `SA`, `ST`) resolve
     `null` after their echo or a 300 ms settle. A timeout rejects with `QuarkNetTimeoutError`.
 
-- [ ] **Step 1: Failing tests** against the virtual board: `send("DS")` resolves a `scalers`
+- [x] **Step 1: Failing tests** against the virtual board: `send("DS")` resolves a `scalers`
       response. `response amid events`: with `CE` on, a `DS` reply interleaved with event lines
       resolves, and every event line is still passed through as `event`. `timeout rejects and
       reports`: a board that never answers rejects in `timeoutMs`. Two concurrent `send`s are
       written in order, never interleaved. `onOutgoing` is called once per command with its
       origin.
-- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** PASS. The existing serial tests still
+- [x] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** PASS. The existing serial tests still
       pass.
-- [ ] **Step 5:** commit `feat(agent): serial write path and QuarkNet command controller`.
+- [x] **Step 5:** commit `feat(agent): serial write path and QuarkNet command controller`.
+      _Note 2026-11-23:_ adjusted to the real board: terminator is `COMMAND_EOL` (`\r`), the board echoes
+      each command; the controller takes `onUnsolicited`, `onError`, `onLine` callbacks and `feed(text)`;
+      multi-line replies end on the collector or a 300 ms idle timer; no-reply commands settle 300 ms
+      after the echo.
 
 ### Task 7: Local storage, minutes, export
 
