@@ -10,6 +10,7 @@
  *   Barometric           : I = I₀ · exp((β/100)(P − P₀)), β in %/hPa, fitted per station (§8A)
  *   Counting statistics  : σ = √N on raw counts; hour-scale persistent deviations        (§10)
  *   Amplitude spectrum   : event-level histogram with saturation bin; Moyal MPV fit      (§6)
+ *   Coincidence          : accidental rate 2·τ·R₀·R₁                                      (§7)
  */
 
 export { PHYSICS_VERSION, provenance } from "./provenance.js";
@@ -67,3 +68,5 @@ export type {
 } from "./insights.js";
 
 export { rateToFlux } from "./flux.js";
+
+export { accidentalRate, gateWidthSeconds } from "./coincidence.js";
