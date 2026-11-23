@@ -1,0 +1,114 @@
+{"t":1795462033842,"dir":"out","text":"H2"}
+{"t":1795462033844,"dir":"in","text":"H2"}
+{"t":1795462033844,"dir":"in","text":" Syntax Err?"}
+{"t":1795462035854,"dir":"in","text":"DG"}
+{"t":1795462035854,"dir":"out","text":"DG"}
+{"t":1795462035880,"dir":"in","text":"DG"}
+{"t":1795462035881,"dir":"in","text":" Date+Time: 06/01/80 00:07:38.000"}
+{"t":1795462035881,"dir":"in","text":" Status:    V (invalid)"}
+{"t":1795462035881,"dir":"in","text":" PosFix#:   0"}
+{"t":1795462035881,"dir":"in","text":" Latitude:   00:00.000000 S"}
+{"t":1795462035881,"dir":"in","text":" Longitude: 000:00.000000 W"}
+{"t":1795462035881,"dir":"in","text":" Altitude:  2446.411m"}
+{"t":1795462035881,"dir":"in","text":" Sats used: 0"}
+{"t":1795462035881,"dir":"in","text":" PPS delay: +0000 msec         (CE=1 updates PPS,FPGA data)"}
+{"t":1795462035885,"dir":"in","text":" FPGA time: C3AC1820"}
+{"t":1795462035885,"dir":"in","text":" FPGA freq: 25000000 Hz        (Cmd V3, freq history)"}
+{"t":1795462035885,"dir":"in","text":" ChkSumErr: 0"}
+{"t":1795462037859,"dir":"in","text":"DC"}
+{"t":1795462037860,"dir":"out","text":"DC"}
+{"t":1795462037863,"dir":"in","text":"DC C0=17 C1=70 C2=0A C3=00"}
+{"t":1795462039866,"dir":"out","text":"DT"}
+{"t":1795462039869,"dir":"in","text":"DT"}
+{"t":1795462039869,"dir":"in","text":"DT T0=00 T1=00 T2=04 T3=00"}
+{"t":1795462041878,"dir":"in","text":"DS"}
+{"t":1795462041879,"dir":"out","text":"DS"}
+{"t":1795462041886,"dir":"in","text":"DS S0=00001E16 S1=000007A7 S2=00000000 S3=00000000 S4=0000050D S5=CC826C6C"}
+{"t":1795462043885,"dir":"in","text":"BA"}
+{"t":1795462043885,"dir":"out","text":"BA"}
+{"t":1795462043896,"dir":"in","text":"BA 1200"}
+{"t":1795462043896,"dir":"in","text":" Adjust this count 1200 to calibrate sensor in mBar."}
+{"t":1795462043896,"dir":"in","text":" mBar now reads  = 985.5  (use cmd 'SA' when done)"}
+{"t":1795462045890,"dir":"in","text":"TH"}
+{"t":1795462045891,"dir":"out","text":"TH"}
+{"t":1795462045891,"dir":"in","text":"TH TH=23.9"}
+{"t":1795462047914,"dir":"in","text":"TI"}
+{"t":1795462047914,"dir":"out","text":"TI"}
+{"t":1795462047916,"dir":"in","text":"TI 00 00:08:06.509"}
+{"t":1795462049924,"dir":"out","text":"V1"}
+{"t":1795462049924,"dir":"in","text":"V1"}
+{"t":1795462049952,"dir":"in","text":" Run Mode       : Off         CE (cnt enable), CD (cnt disable)"}
+{"t":1795462049953,"dir":"in","text":" Ch(s) Enabled  : 2,1,0     Cmd DC  Reg C0 using (bits 3-0)"}
+{"t":1795462049953,"dir":"in","text":" Veto Enable    : Off         VE 0 (Off),  VE 1 (On)"}
+{"t":1795462049953,"dir":"in","text":" Veto Select    : Ch0         Cmd DC  Reg C0 using (bits 7,6)"}
+{"t":1795462049974,"dir":"in","text":" Coincidence 1-4: 2-Fold      Cmd DC  Reg C0 using (bits 5,4)"}
+{"t":1795462049974,"dir":"in","text":" Pipe Line Delay:    40 nS    Cmd DT  Reg T1=rDelay  Reg T2=wDelay  10nS/cnt"}
+{"t":1795462049974,"dir":"in","text":" Gate Width     :   100 nS    Cmd DC  Reg C2=LowByte Reg C3=HighByte 10nS/cnt"}
+{"t":1795462049974,"dir":"in","text":" Veto Width     :     0 nS    Cmd VG  (10nS/cnt)"}
+{"t":1795462049990,"dir":"in","text":" Ch0 Threshold  : 0.650 vlts"}
+{"t":1795462049990,"dir":"in","text":" Ch1 Threshold  : 0.925 vlts"}
+{"t":1795462049990,"dir":"in","text":" Ch2 Threshold  : 0.925 vlts"}
+{"t":1795462049990,"dir":"in","text":" Ch3 Threshold  : 0.020 vlts"}
+{"t":1795462049990,"dir":"in","text":" Test Pulser Vlt: 3.000 vlts"}
+{"t":1795462049990,"dir":"in","text":" Test Pulse Ena : On"}
+{"t":1795462050017,"dir":"in","text":" Example line for 1 of 4 channels. (Line Drawing, Not to Scale)"}
+{"t":1795462050017,"dir":"in","text":" Input Pulse edges (begin/end) set rising/falling tags bits."}
+{"t":1795462050017,"dir":"in","text":" ____~~~~~~_________________________________ Input Pulse, Gate cycle begins"}
+{"t":1795462050040,"dir":"in","text":" __________________~________________________ Delayed Rise Edge 'RE' Tag Bit"}
+{"t":1795462050040,"dir":"in","text":" ________________________~__________________ Delayed Fall Edge 'FE' Tag Bit"}
+{"t":1795462050040,"dir":"in","text":"     _____________                           Tag Bits delayed by PipeLnDly"}
+{"t":1795462050040,"dir":"in","text":" ___|             |_________________________ PipeLineDelay :   40nS"}
+{"t":1795462050058,"dir":"in","text":"                   _____________________"}
+{"t":1795462050058,"dir":"in","text":" _________________|                     |___ Capture Window:   60nS"}
+{"t":1795462050058,"dir":"in","text":"     ___________________________________"}
+{"t":1795462050058,"dir":"in","text":" ___|                                   |___ Gate Width    :  100nS"}
+{"t":1795462050082,"dir":"in","text":" If 'RE','FE' are outside Capture Window, data tag bit(s) will be missing."}
+{"t":1795462050082,"dir":"in","text":" CaptureWindow = GateWidth - PipeLineDelay"}
+{"t":1795462050082,"dir":"in","text":" The default Pipe Line Delay is 40nS, default Gate Width is 100nS."}
+{"t":1795462050089,"dir":"in","text":" Setup CMD sequence for Pipeline Delay.  CD,  WT 1 0, WT 2 nn (10nS/cnt)"}
+{"t":1795462050089,"dir":"in","text":" Setup CMD sequence for Gate Width.  CD, WC 2 nn(10nS/cnt), WC 3 nn (2.56uS/cnt)"}
+{"t":1795462051944,"dir":"in","text":"V2"}
+{"t":1795462051945,"dir":"out","text":"V2"}
+{"t":1795462052014,"dir":"in","text":"Barometer Pressure Sensor"}
+{"t":1795462052014,"dir":"in","text":"  Calibration Voltage  = 1200 mVolts   Use Cmd 'BA' to calibrate."}
+{"t":1795462052014,"dir":"in","text":"  Sensor Output Voltage= 1084 mVolts   (2.93mV *  370 Cnts)"}
+{"t":1795462052014,"dir":"in","text":"  Pressure mBar        = 985.5        (1084.1 - 1500)/15 + 1013.25"}
+{"t":1795462052037,"dir":"in","text":"  Pressure inch        = 29.49         (mBar / 33.42)"}
+{"t":1795462052037,"dir":"in","text":"Timer Capture/Compare Channel"}
+{"t":1795462052037,"dir":"in","text":"  TempC  = 24.0    421- (751*(63016/119212)) (PulseHighTime/PulseLowTime)"}
+{"t":1795462052037,"dir":"in","text":"  TempF  = 75.2    (TempC * 1.8) + 32"}
+{"t":1795462052037,"dir":"in","text":"Analog to Digital Converter Channels(ADC)"}
+{"t":1795462052059,"dir":"in","text":"  Vcc 1.80V = 1.83 vlts     (2.93mV *  623 Cnts)"}
+{"t":1795462052059,"dir":"in","text":"  Vcc 1.20V = 1.20 vlts     (2.93mV *  410 Cnts)"}
+{"t":1795462052059,"dir":"in","text":"  Pos 2.50V = 2.46 vlts     (2.93mV *  840 Cnts)"}
+{"t":1795462052059,"dir":"in","text":"  Neg 5.00V = 5.08 vlts     (7.38mV *  689 Cnts)"}
+{"t":1795462052059,"dir":"in","text":"  Vcc 3.30V = 3.33 vlts     (4.84mV *  687 Cnts)"}
+{"t":1795462052059,"dir":"in","text":"  Pos 5.00V = 4.92 vlts     (7.38mV *  667 Cnts)"}
+{"t":1795462052063,"dir":"in","text":"  5V Test    Max=4.93v    Min=4.92v    Noise=0.015v"}
+{"t":1795462053963,"dir":"out","text":"V3"}
+{"t":1795462053964,"dir":"in","text":"V3"}
+{"t":1795462054000,"dir":"in","text":" 10 Second Accumulation of 1PPS Latched 25MHz Counter. (20 line buffer)"}
+{"t":1795462054001,"dir":"in","text":"  Buffer     Now (hex)     Prev-Now (dec) (25e6*10)"}
+{"t":1795462054001,"dir":"in","text":"     1       62AE93D7       250000000"}
+{"t":1795462054001,"dir":"in","text":"     2       71954657       250000000"}
+{"t":1795462054001,"dir":"in","text":"     3       807BF8D7       250000000"}
+{"t":1795462054023,"dir":"in","text":"     4       8F62AB57       250000000"}
+{"t":1795462054023,"dir":"in","text":"     5       9E495DD7       250000000"}
+{"t":1795462054023,"dir":"in","text":"     6       AD301057       250000000"}
+{"t":1795462054023,"dir":"in","text":"     7       BC16C2D7       250000000"}
+{"t":1795462054023,"dir":"in","text":"     8       CAFD7557       250000000"}
+{"t":1795462054023,"dir":"in","text":"     9         ------          ------    Updating buffer  9"}
+{"t":1795462054045,"dir":"in","text":"    10       BEC4E857       250000000"}
+{"t":1795462054046,"dir":"in","text":"    11       CDAB9AD7       250000000"}
+{"t":1795462054046,"dir":"in","text":"    12       DC924D57       250000000"}
+{"t":1795462054046,"dir":"in","text":"    13       EB78FFD7       250000000"}
+{"t":1795462054046,"dir":"in","text":"    14       FA5FB257       250000000"}
+{"t":1795462054046,"dir":"in","text":"    15        94664D7       250000000"}
+{"t":1795462054060,"dir":"in","text":"    16       182D1757       250000000"}
+{"t":1795462054060,"dir":"in","text":"    17       2713C9D7       250000000"}
+{"t":1795462054060,"dir":"in","text":"    18       35FA7C57       250000000"}
+{"t":1795462054060,"dir":"in","text":"    19       44E12ED7       250000000"}
+{"t":1795462054060,"dir":"in","text":"    20       53C7E157       250000000"}
+{"t":1795462055985,"dir":"out","text":"TL"}
+{"t":1795462055987,"dir":"in","text":"TL"}
+{"t":1795462055988,"dir":"in","text":"TL L0=650 L1=925 L2=925 L3=20"}

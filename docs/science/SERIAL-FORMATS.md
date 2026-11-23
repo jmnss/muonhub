@@ -191,3 +191,66 @@ Column mapping (according to `parseTabSeparatedLine`, separator = tabs or multip
 4. **Auto-detection of version/hardware** from the header (CosmicWatch v2/v3X vs MuNRa).
 5. Keep "averages, never sums" (stated precisely in ADR-006 rule 8) and the **discarding of partial
    minutes** (the first and the last; only complete minutes are saved — ADR-006 rule 7).
+
+## 6. QuarkNet CRMD 6000 (spec 0093) — observed at LEOPARD, 2026-11-23
+
+Observed facts only, from the LEOPARD board through the agent's `capture --transcript` mode.
+Fixtures (unaltered except where noted) are in `apps/agent/test-data/quarknet/`.
+
+**Board:** `Quarknet Scintillator Card, Qnet2.5 Vers 1.12 Compiled Oct 7 2015`, serial 7010, connected
+through a CP2102 USB–UART bridge (`10c4:ea60`), 115200 baud, 8N1.
+
+**Commands and responses** (`2026-11-23-leopard-queries-cr.jsonl`, `-help.jsonl`):
+
+- A command ends with **CR only**. With CR LF, the first command runs and every later one answers
+  ` Syntax Err?`, because the board reads the LF as the start of the next command.
+- The board **echoes** each command as its own line before the reply. Single-line replies repeat
+  the command word: `DC C0=17 C1=70 C2=0A C3=00`, `DT T0=00 T1=00 T2=04 T3=00`,
+  `DS S0=00001E16 S1=000007A7 S2=00000000 S3=00000000 S4=0000050D S5=CC826C6C`, `TH TH=23.9`,
+  `TL L0=650 L1=925 L2=925 L3=20`, `TI 00 00:08:06.509`, `BA 1200` (+2 text lines).
+  Multi-line replies (`DG`, `V1`, `V2`, `V3`, `H1`, `HS`, `HT`, `HB`) have no terminator line: they
+  end when the board goes quiet.
+- `H2` is **not** a command on this firmware (` Syntax Err?`). Help pages: `HE`/`H1`, `HB`, `HS`, `HT`.
+- `DS` scalers are 8-digit hex: S0–S3 per-channel counts, S4 the trigger (coincidence) count,
+  S5 the CPLD time. `TL` takes and reports **positive** mV (0–4095; channel 4 = all).
+- `DG` reports date/time, validity, fix number, latitude, longitude, altitude, satellites, PPS delay,
+  `FPGA time` (hex) and `FPGA freq`. **Latitude and longitude are zeroed in the committed fixture**
+  (contributor's decision); the format is kept.
+
+**Clock** **[verified by running]:** `V3` lists the 1PPS-latched counter over 10 s: exactly
+250 000 000 counts every time, so the CPLD runs at **25 MHz (40 ns/tick)**. `HT` gives TMC
+1.25 ns/count (5 bits = 32 bins per tick). The gate-width and pipeline-delay registers are a
+different unit: **10 ns per count** (`V1`; `C3` is 2.56 µs per count). That resolves the manual's
+"40 ns" vs "10 ns" contradiction: both are true, for different things.
+
+**Event lines** (`2026-11-23-leopard-events-3min.jsonl`, `CE` for ~175 s): 4334 lines of exactly 16
+words, assembled into 1272 triggers (2–5 lines each, RE0 bit 7 = `0x80` "Event_Demarcation_Bit",
+`0x20` "Edge_Tag_Bit", `0x1F` TMC data). Word 15 is 1 hex digit; word 16 is signed decimal with
+leading zeros (`+0042`). On this firmware, word 15's bits are `0x2` trigger FIFO full and `0x8`
+1PPS tick outside 25 MHz ±50 ns (`HS`); they differ from the manual's list. Example:
+
+```
+3114D4E2 B2 00 00 00 00 00 00 00 30EAFC57 001435.008 060180 V 00 0 +0042
+3114D4E2 00 00 3A 00 00 00 00 00 30EAFC57 001435.008 060180 V 00 0 +0042
+3114D4E3 00 26 00 23 00 00 00 00 30EAFC57 001435.008 060180 V 00 0 +0042
+```
+
+**Status line** (`HS`): the board emits on its own `ST` followed by an unlabelled `DS` line:
+
+```
+ST 0985 +240 +034 3325 001443 060180 V 00 3E543697 112 7010 00DBD700 000A7117
+   mBar GpsDegC 1ppsDly(ms) CPU_Vcc(mV) GpsUTC GpsDate GpsVld GpsSat# 1ppsTime CodeVer SerNum TMCregs Cntlregs
+DS 00003154 00000C88 00000000 00000000 000008A5
+   Ch0Cnts Ch1Cnts Ch2Cnts Ch3Cnts TrigCnt
+```
+
+**State of the LEOPARD board on 2026-11-23** (before any change by the agent): run mode off (`CD`);
+2-fold with channels **0, 1, 2** enabled (`C0=17`) although only Ch0 and Ch1 are connected
+(contributor); thresholds Ch0 650 mV, Ch1 925 mV, Ch2 925 mV, Ch3 20 mV; gate 100 ns; pipeline
+delay 40 ns. GPS **without lock** (`V`, 0 satellites, date 06/01/80). The barometer reads
+985.5 mbar at a reported 2446 m, which suggests it is uncalibrated (inference: ≈ 750–770 hPa is
+expected there).
+
+**First rates** (`2026-11-23-leopard-rate-60s.jsonl`, `RB` then `DS` after 58.9 s host time):
+Ch0 2492 (2537 ± 51 /min), Ch1 617 (628 ± 25 /min), triggers 416 (424 ± 21 /min). Every
+assembled trigger in the event capture has exactly Ch0 and Ch1.

@@ -1,0 +1,62 @@
+{"t":1795462793862,"dir":"out","text":"HS"}
+{"t":1795462793885,"dir":"in","text":"HS"}
+{"t":1795462793885,"dir":"in","text":"Trigger IRQ Status Byte, bit assignments (see \"HT\" for location on data line)"}
+{"t":1795462793886,"dir":"in","text":" 0x1 = Unused"}
+{"t":1795462793886,"dir":"in","text":" 0x2 = Trigger FIFO full     (1Hz uC STAT LED flash increases if FIFO_full)"}
+{"t":1795462793886,"dir":"in","text":" 0x4 = Unused"}
+{"t":1795462793886,"dir":"in","text":" 0x8 = Current or last 1PPS tick not within 25MHz +/-50 nSec"}
+{"t":1795462793906,"dir":"in","text":"Status Line Format for BCD1-BCD19,  see \"ST\" command."}
+{"t":1795462793906,"dir":"in","text":" BCD1 ->   mBar"}
+{"t":1795462793907,"dir":"in","text":" BCD2 ->   GPS_DegC      (format nn.n)"}
+{"t":1795462793907,"dir":"in","text":" BCD3 ->   1PPS Delay    (mSec, hardware pulse to ASCII NMEA data)"}
+{"t":1795462793907,"dir":"in","text":" BCD4 ->   CPU_Vcc(3.3v) (mVolts)"}
+{"t":1795462793907,"dir":"in","text":" BCD5 ->   GPS_UTC"}
+{"t":1795462793907,"dir":"in","text":" BCD6 ->   GPS_DATE"}
+{"t":1795462793928,"dir":"in","text":" BCD7 ->   GPS_VALID     (A=Valid)"}
+{"t":1795462793929,"dir":"in","text":" BCD8 ->   GPS_SAT Count"}
+{"t":1795462793929,"dir":"in","text":" BCD9 ->   1PPS Time"}
+{"t":1795462793929,"dir":"in","text":" BCD10->   Code Version  (format n.nn)"}
+{"t":1795462793929,"dir":"in","text":" BCD11->   Serial #"}
+{"t":1795462793929,"dir":"in","text":" BCD12-15> TMCregs  3-0  (4 tmc regs displayed as a 32 Bit#)"}
+{"t":1795462793950,"dir":"in","text":" BCD16-19> Cntlregs 3-0  (4 cntrl regs displayed as a 32 Bit#)"}
+{"t":1795462793950,"dir":"in","text":"ST 1008 +273 +086 3349 180022 021007 A  05 C5ED5FF1 106 6148 00171300 000A710F"}
+{"t":1795462793950,"dir":"in","text":"   mBar   | 1ppsDly |  GpsUTC   | GpsVld | 1ppsTime  | SerNum   |     Cntlregs"}
+{"t":1795462793950,"dir":"in","text":"       GpsDegC   CPU_Vcc     GpsDate   GpsSat#    CodeVer    TMCregs"}
+{"t":1795462793958,"dir":"in","text":"DS 000006B4 00001413 00000D62 000006B1 00001414"}
+{"t":1795462793958,"dir":"in","text":"   Ch0Cnts  Ch1Cnts  Ch2Cnts  Ch3Cnts  TrigCnt"}
+{"t":1795462796891,"dir":"out","text":"HT"}
+{"t":1795462796903,"dir":"in","text":"HT"}
+{"t":1795462796903,"dir":"in","text":" Timer Counter Bits 31..0  ( 8 bytes ascii)"}
+{"t":1795462796903,"dir":"in","text":" RE0 TAG  RE0 DATA         ( 2 bytes ascii) -- "}
+{"t":1795462796903,"dir":"in","text":" FE0 TAG  FE0 DATA         ( 2 bytes ascii)   | "}
+{"t":1795462796903,"dir":"in","text":" RE1 TAG  RE1 DATA         ( 2 bytes ascii)   | \"0x80=Event_Demarcation_Bit\""}
+{"t":1795462796926,"dir":"in","text":" FE1 TAG  FE1 DATA         ( 2 bytes ascii)   | \"0x20=Edge_Tag_Bit\""}
+{"t":1795462796927,"dir":"in","text":" RE2 TAG  RE2 DATA         ( 2 bytes ascii)   | \"0x1F=Data,(5 bits)\""}
+{"t":1795462796927,"dir":"in","text":" FE2 TAG  FE2 DATA         ( 2 bytes ascii)   | "}
+{"t":1795462796927,"dir":"in","text":" RE3 TAG  RE3 DATA         ( 2 bytes ascii)   |"}
+{"t":1795462796953,"dir":"in","text":" FE3 TAG  FE3 DATA         ( 2 bytes ascii) -- "}
+{"t":1795462796953,"dir":"in","text":" 1PPS TIME Bits 31..0      ( 8 bytes ascii)"}
+{"t":1795462796953,"dir":"in","text":" GPS RMC UTC  hhmmss.sss   (10 bytes ascii)     Status Flag bits"}
+{"t":1795462796953,"dir":"in","text":" GPS RMC DATE ddmmyy       ( 6 bytes ascii)      0x1 = Unused"}
+{"t":1795462796953,"dir":"in","text":" GPS RMC STATUS A=valid    ( 1 byte  ascii)      0x2 = Trigger FIFO full"}
+{"t":1795462796973,"dir":"in","text":" GPS GGA SATELLITES USED   ( 2 bytes ascii)      0x4 = Unused"}
+{"t":1795462796973,"dir":"in","text":" TRIG IRQ STATUS FLAGS     ( 1 byte  ascii)      0x8 = 1PPS > +/-50nSec"}
+{"t":1795462796973,"dir":"in","text":" GPS 1PPS to DATA DELAY mS ( 5 bytes ascii)"}
+{"t":1795462796973,"dir":"in","text":"                                                            GPS Status"}
+{"t":1795462796993,"dir":"in","text":"    Example data line with GPS receiving 5 satellites.      |"}
+{"t":1795462796993,"dir":"in","text":"DE799F14 BB 00 00 00 00 00 00 00 DE1C993A 132532.010 111007 A 05 0 +0060"}
+{"t":1795462796993,"dir":"in","text":"DE799F15 00 00 00 00 21 00 00 00 DE1C993A 132532.010 111007 A 05 0 +0060"}
+{"t":1795462797017,"dir":"in","text":"DE799F15 00 35 00 00 00 00 00 00 DE1C993A 132532.010 111007 A 05 0 +0060"}
+{"t":1795462797017,"dir":"in","text":"DE799F15 00 00 00 00 00 3C 00 00 DE1C993A 132532.010 111007 A 05 0 +0060"}
+{"t":1795462797017,"dir":"in","text":"|______|| ch0 | ch1 | ch2 | ch3 ||______| |________| |____|   |  |  |_1ppsDelay"}
+{"t":1795462797017,"dir":"in","text":"  Timer  RE-FE RE-FE RE-FE RE-FE 1pps Hex  GPS Time   Date    |  |_Status Flag"}
+{"t":1795462797037,"dir":"in","text":"40nS/cnt    1.25nS/cnt(5 bits)                        DMY     |_Satellites Used"}
+{"t":1795462797037,"dir":"in","text":"    View Mode 1 example"}
+{"t":1795462797037,"dir":"in","text":"ED608136 3100     0  3700     0  3976416186 132542.010 111007 A 05 0 +0060"}
+{"t":1795462797048,"dir":"in","text":"ED608137   2C     0     0     0  3976416186 132542.010 111007 A 05 0 +0060"}
+{"t":1795462797048,"dir":"in","text":"ED608137    0     0    32     0  3976416186 132542.010 111007 A 05 0 +0060"}
+{"t":1795462797048,"dir":"in","text":"  Timer   ch0   ch1   ch2   ch3  1pps Dec"}
+{"t":1795462799901,"dir":"out","text":"HB"}
+{"t":1795462799914,"dir":"in","text":"HB"}
+{"t":1795462799914,"dir":"in","text":" BA      - Display barometer data as raw counts(BCD) and mBar."}
+{"t":1795462799914,"dir":"in","text":" BA bbbb - Calibrate by setting trim DAC Ch voltage(0-4095mV)."}
