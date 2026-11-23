@@ -121,14 +121,24 @@ export async function measurePoint(
     throw new RangeError("seconds must be a positive number");
   }
   let interference: string | null = null;
+  // `ST 3` resets the counters at each display; the board may still send one inside a point (the
+  // LEOPARD board did although `ST 3 255` was acknowledged). Its DS counts cover RB → that display,
+  // so they are added to the final DS instead of discarding the point.
+  const carried = [0, 0, 0, 0, 0];
+  let resets = 0;
   const off = agent.onEvent((e) => {
     if (interference !== null) return;
+    if (e.kind === "scalers" && e.sessionId === start.id && e.interval.source === "ST") {
+      e.interval.s.forEach((v, i) => (carried[i] = (carried[i] ?? 0) + v));
+      resets++;
+      return;
+    }
     if (e.kind === "session-end") {
       interference = `the session ended (${e.reason}): board reset, reconnect or a console command`;
     } else if (e.kind === "session-start" && e.session.id !== start.id) {
       interference = "a new session started (board reset or reconnect)";
     } else if (e.kind === "scalers") {
-      interference = "a periodic ST report reset the scalers";
+      interference = "an unexpected scaler report arrived during the point";
     } else if (e.kind === "error") {
       interference = `agent error: ${e.error.message}`;
     }
@@ -150,10 +160,26 @@ export async function measurePoint(
     if (cur?.id !== start.id) throw discard("the session changed during the point");
     if (o.signal?.aborted === true) throw discard("the run was aborted during the measurement");
     if (last?.type !== "scalers") throw discard("the board did not answer DS with the scalers");
-    if (first?.type === "scalers" && first.s.some((v, i) => (last.s[i] ?? 0) < v)) {
+    if (resets === 0 && first?.type === "scalers" && first.s.some((v, i) => (last.s[i] ?? 0) < v)) {
       throw discard("the counters went backwards (board reset)");
     }
-    return buildPoint(x, o.seconds, start.config, last, first, hostStart, hostFirstDs, hostEnd);
+    const total = { ...last, s: last.s.map((v, i) => v + (carried[i] ?? 0)) };
+    const point = buildPoint(
+      x,
+      o.seconds,
+      start.config,
+      total,
+      first,
+      hostStart,
+      hostFirstDs,
+      hostEnd,
+    );
+    if (resets > 0) {
+      point.warnings.push(
+        `${String(resets)} periodic ST report(s) reset the counters during the point; their counts were added`,
+      );
+    }
+    return point;
   } catch (e) {
     if (e instanceof PointDiscardedError || e instanceof RangeError) throw e;
     throw discard(errorText(e));
