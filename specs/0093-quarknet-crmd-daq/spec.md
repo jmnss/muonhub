@@ -1,6 +1,8 @@
 # 0093 — QuarkNet CRMD 6000 on the agent: acquisition, local storage, and calibration assistant
 
-- **Status:** approved (2026-11-18, by the LEOPARD contributor in the fork; pending the maintainer)
+- **Status:** in-progress (approved 2026-11-18 by the LEOPARD contributor in the fork; pending the
+  maintainer. Implemented 2026-11-23 except the FR4 consistency verdict, which waits for open items
+  O1/O2 of the theoretical foundation §7.1, and the validation in practice at LEOPARD)
 - **Milestone:** fork work by a LEOPARD lab contributor, proposed to the maintainer when it is
   validated; its milestone placement (likely M4 Open platform, or a dedicated device-integration
   milestone) is the maintainer's decision. Branch `feat/quarknet-daq`, built on
@@ -281,22 +283,27 @@ to the cloud spec. No geometry default is invented: area and thickness are enter
 ## Acceptance criteria
 
 - [ ] CA0: FR0 capture fixtures committed. `SERIAL-FORMATS.md` §6 records the observed response
-      grammars and the measured CPLD frequency.
-- [ ] CA1: decoder tests on the real fixtures: every event line is classified, multi-line triggers
+      grammars and the measured CPLD frequency. *Partly met: fixtures (queries, help, 60 s rate,
+      3 min of events) and §6 exist and the 25 MHz clock is verified; the 60-minute capture with
+      `ST` reports is pending.*
+- [x] CA1: decoder tests on the real fixtures: every event line is classified, multi-line triggers
       are assembled, ToT and multiplicity are computed. Rollover and 1PPS-jump cases come from the
       simulator.
 - [ ] CA2: the measured CPLD frequency from the fixture is within the FR0 sanity range. Event GPS
-      times are monotonic across a rollover.
-- [ ] CA3: `formatWcCommand([0,1],2) === "WC 00 13"`, `([0,1,2,3],2) === "WC 00 1F"`,
+      times are monotonic across a rollover. *Frequency check met (real 1PPS words, 25 MHz); no
+      explicit test yet that event GPS times are monotonic across a 32-bit rollover.*
+- [x] CA3: `formatWcCommand([0,1],2) === "WC 00 13"`, `([0,1,2,3],2) === "WC 00 1F"`,
       `([0,2,3],3) === "WC 00 2D"`.
-- [ ] CA4: an end-to-end agent test against the virtual board: start sequence sent, raw lines in
+- [x] CA4: an end-to-end agent test against the virtual board: start sequence sent, raw lines in
       both directions stored, decoded rows and complete minutes stored, partial minutes discarded.
-- [ ] CA5: calibration assistant tests against the virtual board: threshold scan and HV plateau
+- [x] CA5: calibration assistant tests against the virtual board: threshold scan and HV plateau
       produce the expected curve, the suggested point is reproducible, and the result is stored as
       a valid `Calibration`.
-- [ ] CA6: export of a session reproduces its raw event lines byte for byte.
+- [x] CA6: export of a session reproduces its raw event lines byte for byte.
 - [ ] CA7: `pnpm typecheck`, `lint`, `build`, `test` green. Reviews by `code-reviewer`,
-      `silent-failure-hunter`, `physicist`, and `security-reviewer` applied.
+      `silent-failure-hunter`, `physicist`, and `security-reviewer` applied. *Not yet: the
+      whole-branch run and reviews (plan Task 12 steps 2-3) are pending; the physicist review of
+      the §7.1 amendment is applied (veto, O1/O2 open).*
 
 ## Validation in practice (LEOPARD)
 
@@ -316,11 +323,14 @@ to the cloud spec. No geometry default is invented: area and thickness are enter
 
 ## Tasks
 
-- [ ] T1 FR0 capture mode, real capture at LEOPARD, fixtures and findings note.
-- [ ] T2 Write path and `QuarkNetController` (FR1), plus the virtual board's command handling (FR5).
-- [ ] T3 Decoder: classifier, assembly, clock, responses (FR2).
-- [ ] T4 Local tables, minute records, export (FR3). Device type (FR6).
-- [ ] T5 Physics: accidentals and the expectation model, with physicist review.
-- [ ] T6 Calibration assistant, panel and CLI (FR4), and the command console (FR4b).
+- [x] T1 FR0 capture mode, real capture at LEOPARD, fixtures and findings note. (The 60-minute
+      capture is pending, see CA0.)
+- [x] T2 Write path and `QuarkNetController` (FR1), plus the virtual board's command handling (FR5).
+- [x] T3 Decoder: classifier, assembly, clock, responses (FR2).
+- [x] T4 Local tables, minute records, export (FR3). Device type (FR6).
+- [ ] T5 Physics: accidentals and the expectation model, with physicist review. (`accidentalRate`
+      done; the §7.1 amendment is reviewed but the expectation model and the consistency verdict
+      wait for O1/O2.)
+- [x] T6 Calibration assistant, panel and CLI (FR4), and the command console (FR4b).
 - [ ] T7 Reviews, docs (`SERIAL-FORMATS.md`, user manual page, changelog fragment), validation at
-      LEOPARD.
+      LEOPARD. (Docs written 2026-11-23; reviews and validation pending.)

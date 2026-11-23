@@ -549,10 +549,13 @@ expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
 
 ### Task 12: Close
 
-- [ ] **Step 1:** docs: `SERIAL-FORMATS.md` §6 final; `docs/user-manual/` page "Calibrating a
+- [x] **Step 1:** docs: `SERIAL-FORMATS.md` §6 final; `docs/user-manual/` page "Calibrating a
       QuarkNet detector" (Spanish-friendly plain English); `docs/architecture/ARCHITECTURE.md`
-      (the quarknet module); `changelog.d/quarknet-crmd-daq.feature.md`; spec 0093 status
+      (the quarknet module); `changelog.d/quarknet-crmd-daq.added.md`; spec 0093 status
       `in-progress` → tasks ticked.
+      _Log 2026-11-23:_ user manual page, architecture section, changelog fragment (the earlier
+      `quarknet-agent.added.md` merged into it), spec status, STATUS row and session record written.
+      §6 stays open for the 60-minute capture.
 - [ ] **Step 2:** `pnpm typecheck && pnpm lint && pnpm build && pnpm test && pnpm format:check`.
       Expected: all green (CA7).
 - [ ] **Step 3:** whole-branch reviews: `code-reviewer`, `silent-failure-hunter`, `physicist`,

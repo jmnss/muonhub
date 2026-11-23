@@ -1,0 +1,74 @@
+# Session record — 2026-11-23 · QuarkNet CRMD 6000 implementation (fork)
+
+Participants: the LEOPARD contributor (fork owner) and the Adjutant. Continues
+[`2026-11-18-QUARKNET-SESSION-RECORD.md`](2026-11-18-QUARKNET-SESSION-RECORD.md). Spec 0093 and its
+plan: `specs/0093-quarknet-crmd-daq/spec.md`, `docs/product/plans/0093-quarknet-crmd-daq.md`.
+
+## What was decided
+
+1. **Terminator: CR only.** With CR LF the board answers ` Syntax Err?` to every command after the
+   first. The capture tool and the controller default to CR.
+2. **`WC 00 13` for LEOPARD**, because Ch2 is not connected (the board powers up with `WC` enabling
+   channels 0, 1, 2). *Contributor.*
+3. **Coordinates zeroed** in the committed `DG` fixture; the format is kept. *Contributor.*
+4. **`TL 4 300` is the calibration starting point** (the manual's default). *Contributor.*
+5. **Console first, panel second.** The CLI (`quarknet console`, `scalers`, `calibrate`) was built
+   and used on the real board before the panel pages. *Contributor.*
+6. **Plateau rule:** the first point of a run of at least three points that agree with the running
+   mean within 2 sigma, with a 2 % floor. The 1 sigma of the first sketch fails a truly flat curve
+   32 % of the time.
+7. **Threshold rule:** the manual's noise kink (chapter 2, Figure 12), by a two-segment fit of
+   ln(rate). The plateau rule is wrong for thresholds: on the real Ch0 scan it suggested 300 mV,
+   the noisiest setting.
+8. **A periodic `ST` inside a calibration point adds its counts** (and calibration sessions set
+   `ST 3 255`), so a status report never resets the scalers mid-point.
+9. **Physicist review of the §7.1 expectation model: VETO applied.** The consistency verdict stays
+   off until open items O1 (Lambda from BESS spectra) and O2 (soft-component fraction, or an
+   absorber) are sourced and re-reviewed.
+10. **Board control only on an owner-only socket.** `control.sock` (0660) is read-only;
+    everything that can change the board or the store uses `qn-control.sock` (0600, service user).
+    Found by the security review of the panel and control routes.
+
+## Facts established
+
+- Board: `Qnet2.5 Vers 1.12 Compiled Oct 7 2015`, serial 7010, CP2102 bridge, 115200 baud. **[verified
+  by running]**
+- The CPLD runs at **25 MHz (40 ns/tick)**: `V3` shows exactly 250 000 000 counts per 10 s. TMC is
+  1.25 ns/count; the gate and pipeline registers are 10 ns/count. This resolves the manual's
+  apparent contradiction. **[verified by running]**
+- Real rates at thresholds 650/925 mV: Ch0 about 2540 per minute, Ch1 about 625, coincidences about
+  430 per minute (60 s: 2537 ± 51, 628 ± 25, 424 ± 21). Every assembled trigger had Ch0 and Ch1.
+  **[verified by running]**
+- Threshold scan of Ch0, 300 to 1000 mV: coincidences flat at about 445 per minute and no noise
+  kink in the singles (best bend at 500 mV, slopes not 2x apart). **[verified by running]**
+- The board's barometer reads 985 mbar at about 2446 m, where 750 to 770 hPa is expected: apparently
+  uncalibrated. **[inference]**
+- GPS has no lock (`V`, 0 satellites, date 06/01/80): events carry host time. **[verified by
+  running]**
+- `H2` is not a command on this firmware; word 15 flag bits differ from the manual's list.
+  **[verified by running]**
+- Test status at the last full run: see the plan's Task 12 step 2 (not repeated here).
+
+## Artifacts
+
+- Code: `apps/agent/src/quarknet/`, `apps/agent/src/panel/quarknet.ts`, `packages/simulator/src/quarknet/`,
+  `packages/physics/src/coincidence.ts`.
+- Fixtures: `apps/agent/test-data/quarknet/`. Formats: `docs/science/SERIAL-FORMATS.md` §6.
+- User guide: `docs/user-manual/CALIBRATING-A-QUARKNET-DETECTOR.md`.
+
+## Open items
+
+- **HV calibration** of Ch0 and Ch1 in progress by the contributor, with the built CLI.
+- **Clock source for point intervals** (host time or the CPLD S5 counter): question pending to the
+  contributor. Both are printed today.
+- **Consistency verdict** (O1, O2 of THEORETICAL-FOUNDATION §7.1), and plan Task 9 steps 4-5.
+- **24 h validation** at LEOPARD on a lab PC, with one USB replug and one restart.
+- **≥ 60 min capture** with `ST` reports (CA0).
+- Whole-branch checks and reviews (plan Task 12 steps 2-3).
+- **Cloud sync** and the public page: the next spec.
+
+## Next
+
+Close the contributor's HV calibration and record its plots. Then Task 12 steps 2-3 (full checks and
+reviews), the 60-minute capture, and the 24 h run. Ask the contributor which clock to use for point
+intervals.

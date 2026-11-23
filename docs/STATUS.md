@@ -48,6 +48,24 @@ Details of each step: the execution log at the end of the M1 plan.
 | 6 Public site — landing (spec 0092) | ✅ first part | `/` shows the LEOPARD lab detector live (each real detection drawn as a track, latest minute ±√N, the last hour against chance), then what MuonHub is; `/network` lists the detector with its live state. Live data read-only from the v5 public window until the v6 agent runs at the lab. **Test URL:** <https://muonhub--landing-jhk8q708.web.app> (Firebase Hosting preview channel of `muonhub`, expires 2026-12-13; `infra/firebase/deploy-web-preview.sh`) |
 | 6 (other pages), 7 (App Check), 8, 9 | ⏳ | science, about, join, data pages; App Check (console); deployment (go-ahead); validation with the real detector |
 
+## QuarkNet integration (fork, spec 0093)
+
+Work of the LEOPARD contributor on branch `feat/quarknet-daq` (built on the M2 branch); the
+maintainer reviews it as a whole when presented. It does not change the M1/M2 plans above.
+
+| Part | State |
+|---|---|
+| Spec 0093 | in progress: implemented 2026-11-23 except the consistency verdict and the validation in practice |
+| Agent: serial write path, decoder, local storage, raw export, runtime | ✅ against the virtual board and the real LEOPARD capture fixtures |
+| Calibration engine, CLI console and panel pages | ✅ board control on an owner-only socket; security review applied |
+| Expected-rate band and consistency verdict | ⏳ waits for open items O1, O2 ([`science/THEORETICAL-FOUNDATION.md`](science/THEORETICAL-FOUNDATION.md) §7.1) |
+| Real HV calibration of Ch0 and Ch1 | 🔄 the contributor, with the built CLI |
+| Whole-branch checks and reviews, ≥ 60 min capture, 24 h validation | ⏳ |
+| Cloud sync and the public page of QuarkNet data | ⏳ next spec |
+
+User guide: [`user-manual/CALIBRATING-A-QUARKNET-DETECTOR.md`](user-manual/CALIBRATING-A-QUARKNET-DETECTOR.md) ·
+session record: [`audit/2026-11-23-QUARKNET-SESSION-RECORD.md`](audit/2026-11-23-QUARKNET-SESSION-RECORD.md).
+
 ## Quality gates
 
 | Gate | State |

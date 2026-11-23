@@ -74,7 +74,45 @@ framework or an SDK.
 
 ---
 
-## 5. What is decided later
+## 5. QuarkNet module of the agent (spec 0093)
+
+The QuarkNet CRMD 6000 is command-driven and bidirectional, so it does not use the one-event-per-line
+pipeline of the CosmicWatch path. `apps/agent/src/runtime.ts` starts a dedicated `QuarkNetAgent` when
+the device type is `quarknet-6000`; it reuses the source supervisor, line framer, raw layer
+(`raw_lines`, both directions), event log and panel server. Nothing in it goes to Firebase yet
+(cloud sync is the next spec), and the shared `DeviceType` and `MinuteRecord` contracts are
+unchanged.
+
+`apps/agent/src/quarknet/`:
+
+| Modules | Role |
+|---|---|
+| `commands.ts` | command formatting (`TL`, `WC`, gate, `ST`), classification of queries versus configuration changes, console-line validation |
+| `words.ts`, `assembler.ts`, `clock.ts`, `gps-time.ts` | the 16-word event decoder: words, multi-line trigger assembly, CPLD frequency measured from the 1PPS words, GPS-derived event time |
+| `responses.ts` | line classifier and parsers for `DS`, `ST`, `DC`, `DT`, `TL`, `TH`, `TI`, `BA`, `DG`, `V1`... |
+| `controller.ts` | one command at a time, matched by response shape, with a timeout; failures are surfaced, never defaulted |
+| `store.ts`, `minutes.ts`, `export.ts` | local tables (`qn_*`: triggers, scaler intervals, complete minutes, calibrations) and the byte-exact raw export for e-Lab |
+| `agent.ts` | the runtime: start sequence, a new session on every reconnect, reset or configuration change, status |
+| `calibration/` | the engine: threshold scan, HV plateau, plateau and noise-kink rules, calibration result |
+| `ops.ts` | the operations offered to people (console, scalers, scans, calibrations), shared by the CLI and the panel |
+| `cli/` | `muonhub-agent quarknet ...`: argument parsing, rendering, standalone mode, client of the control sockets |
+
+`apps/agent/src/panel/quarknet.ts` adds the QuarkNet pages to the local panel (same token, session
+cookie, Origin check and CSRF protection as the setup forms).
+
+**Two control sockets** in the 0750 runtime directory (ADR-009): `control.sock` (0660, group
+`muonhub`) is read-only (status, list of calibrations); `qn-control.sock` (0600, service user only)
+carries everything that can change the board or the store. Group membership alone cannot control the
+board. Details: [`../operations/AGENT.md`](../operations/AGENT.md).
+
+Outside the agent: the virtual board in `packages/simulator/src/quarknet/` answers the commands and
+emits event lines and scalers, so everything is tested without hardware (output labelled synthetic);
+`packages/physics/src/coincidence.ts` holds the pure `accidentalRate`. The expected-rate band and
+consistency verdict are not implemented (open items O1, O2 in the theoretical foundation, §7.1).
+
+---
+
+## 6. What is decided later
 
 - The security rules and indexes — spec 0084 (the Realtime Database / Firestore layout is in
   [`DATA-MODEL.md`](DATA-MODEL.md)).

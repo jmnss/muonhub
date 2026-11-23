@@ -113,6 +113,14 @@ storage quota). |
 
 ---
 
-## 6. Coming later
+## 6. Guides for specific devices
+
+- [Calibrating a QuarkNet detector](CALIBRATING-A-QUARKNET-DETECTOR.md) — thresholds, high-voltage
+  plateau and threshold scan for the QuarkNet CRMD 6000 series, with the agent's command line and
+  local panel.
+
+---
+
+## 7. Coming later
 Step-by-step guides with real screens, screenshots, and the Spanish/Portuguese versions — once the
 v6 interface is built and stable. Track progress in [`../STATUS.md`](../STATUS.md).
