@@ -307,13 +307,13 @@ expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
   threshold (`TL`) and HV through a documented smooth plateau model (sigmoid in HV, falling
   exponential in threshold). The first line is `SYNTHETIC_COMMENT`.
 
-- [ ] **Step 1: Failing tests:** after `write("DS\r\n")` the next lines include a scalers reply
+- [x] **Step 1: Failing tests:** after `write("DS\r\n")` the next lines include a scalers reply
       that `classifyLine` parses (import from the agent's test via a fixture string, or duplicate
       the expected text: the simulator must not import the agent). `write("CE")` then 60 s at
       `speed` 60 gives ≈ `coincidencePerMin` triggers (Poisson, seeded, within 4σ). Raising `TL`
       lowers singles. `powerCycle()` emits `00000000` lines first. Same seed → identical output.
-- [ ] **Step 2:** FAIL. **Step 3:** implement (formats provisional until FR0). **Step 4:** PASS.
-- [ ] **Step 5:** commit `feat(simulator): virtual QuarkNet 6000 board`.
+- [x] **Step 2:** FAIL. **Step 3:** implement (formats provisional until FR0). **Step 4:** PASS.
+- [x] **Step 5:** commit `feat(simulator): virtual QuarkNet 6000 board`.
 
 ### Task 6: Write path and command controller
 

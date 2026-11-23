@@ -14,6 +14,8 @@ export * from "./disruptions.js";
 export * from "./ground-truth.js";
 export * from "./line-source.js";
 export * from "./presets.js";
+export * from "./quarknet/board.js";
+export * from "./quarknet/render.js";
 export * from "./render/cosmicwatch-v3x.js";
 export * from "./render/munra.js";
 export { deadTimeValue, adcCounts, counterMs } from "./render/common.js";
