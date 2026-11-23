@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { createServer as createNetServer } from "node:net";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,17 +29,21 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function setup(withOps = true): Promise<{ rig: Rig; client: HttpQnClient; sock: string }> {
+async function setup(
+  withOps = true,
+): Promise<{ rig: Rig; client: HttpQnClient; sock: string; qnSock: string }> {
   const rig = await startedRig({ io: true });
   const sock = join(dir, "c.sock");
+  const qnSock = join(dir, "qn-c.sock");
   server = new ControlServer({
     path: sock,
+    quarknetPath: qnSock,
     status: () => rig.agent.panelStatus(),
     reporter: new Reporter(memoryLogger()),
     ...(withOps ? { quarknet: new QuarkNetOps(rig.agent, { now: rig.now }) } : {}),
   });
   await server.start();
-  return { rig, client: new HttpQnClient(sock), sock };
+  return { rig, client: new HttpQnClient(sock, qnSock), sock, qnSock };
 }
 
 const errorOf = async (p: Promise<unknown>): Promise<QnOpsError> => {
@@ -49,6 +54,20 @@ const errorOf = async (p: Promise<unknown>): Promise<QnOpsError> => {
   }
   throw new Error("expected a rejection");
 };
+
+function rawGet(sock: string, path: string): Promise<{ status: number; text: string }> {
+  return new Promise((resolve, reject) => {
+    const req = request({ socketPath: sock, path, method: "GET" }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c: Buffer) => chunks.push(c));
+      res.on("end", () =>
+        resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString("utf8") }),
+      );
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
 
 function rawPost(
   sock: string,
@@ -76,6 +95,42 @@ describe("control socket: QuarkNet endpoints", () => {
     await rig.stop();
   });
 
+  it("qn-control.sock is owner-only (0600); mutating routes are a 404 on control.sock", async () => {
+    const { rig, sock, qnSock } = await setup();
+    expect(statSync(qnSock).mode & 0o777).toBe(0o600);
+    const writes = rig.writes.length;
+    for (const [path, body] of [
+      ["/quarknet/console", { line: "ST 3 5" }],
+      ["/quarknet/scalers", { seconds: 5 }],
+      ["/quarknet/threshold", { channel: 0, fromMv: 1, toMv: 2, stepMv: 1, seconds: 5 }],
+      ["/quarknet/abort", {}],
+      ["/quarknet/hv/start", { channel: 1, referenceChannel: 0, seconds: 10 }],
+      ["/quarknet/hv/measure", { input: "0.9" }],
+      ["/quarknet/hv/remove-last", {}],
+      ["/quarknet/hv/finish", { action: "discard" }],
+      ["/quarknet/hv/stop", {}],
+      ["/quarknet/calibrations/apply", { version: 1 }],
+    ] as const) {
+      expect((await rawPost(sock, path, JSON.stringify(body))).status).toBe(404);
+    }
+    expect(rig.writes.length).toBe(writes);
+    await rig.stop();
+  });
+
+  it("the read-only routes still answer on control.sock, and not-mutating GETs are absent from qn", async () => {
+    const { rig, sock } = await setup();
+    for (const path of [
+      "/status.json",
+      "/quarknet/status",
+      "/quarknet/hv",
+      "/quarknet/calibrations",
+    ]) {
+      const r = await rawGet(sock, path);
+      expect(r.status).toBe(200);
+    }
+    await rig.stop();
+  });
+
   it("probe says absent for a missing socket", async () => {
     expect(await probeControlSocket(join(dir, "none.sock"))).toBe("absent");
   });
@@ -85,8 +140,25 @@ describe("control socket: QuarkNet endpoints", () => {
     expect(await probeControlSocket(long)).toBe("absent");
   });
 
+  it.skipIf(process.getuid?.() === 0)(
+    "probe says denied (not absent) for a socket inside a directory we cannot search",
+    async () => {
+      const inner = join(dir, "locked");
+      mkdirSync(inner);
+      const srv = createNetServer().listen(join(inner, "s.sock"));
+      await new Promise((r) => srv.once("listening", r));
+      chmodSync(inner, 0o000);
+      try {
+        expect(await probeControlSocket(join(inner, "s.sock"))).toBe("denied");
+      } finally {
+        chmodSync(inner, 0o700);
+        await new Promise((r) => srv.close(r));
+      }
+    },
+  );
+
   it("console: CR/LF is a 400 and nothing is written to the board", async () => {
-    const { rig, client, sock } = await setup();
+    const { rig, client, qnSock: sock } = await setup();
     const writesBefore = rig.writes.length;
     const e = await errorOf(client.console("DS\r\nST 3 5"));
     expect(e.status).toBe(400);

@@ -62,6 +62,44 @@ describe("QuarkNetOps.console", () => {
   });
 });
 
+describe("QuarkNetOps.console guards (finding 2)", () => {
+  it("refuses a command that changes the board while a job runs, but still answers a query", async () => {
+    const { rig, ops } = await setup();
+    const p = ops.scalers(20);
+    p.catch(() => undefined);
+    await rig.run(500);
+    const before = rig.writes.length;
+    for (const line of ["ST 3 5", "WC 00 00", "SA 1", "TL 0 300"]) {
+      const e = await errorOf(ops.console(line));
+      expect(e.status).toBe(409);
+    }
+    expect(rig.writes.length).toBe(before);
+    await ops.abort();
+    await rig.drive(p).catch(() => undefined);
+    await rig.stop();
+  });
+
+  it("refuses a changing command and SA while an HV session is open; queries pass", async () => {
+    const { rig, ops } = await setup();
+    await rig.drive(ops.hvStart({ channel: 1, referenceChannel: 0, seconds: 10 }));
+    const before = rig.writes.length;
+    expect((await errorOf(ops.console("ST 3 5"))).status).toBe(409);
+    expect((await errorOf(ops.console("sa 1"))).status).toBe(409);
+    expect(rig.writes.length).toBe(before);
+    expect((await rig.drive(ops.console("DS"))).response?.type).toBe("scalers");
+    await rig.drive(ops.hvStop());
+    await rig.stop();
+  });
+
+  it("SA 1 goes out through the console in an idle science session, like the panel button", async () => {
+    const { rig, ops } = await setup();
+    const r = await rig.drive(ops.console("SA 1"));
+    expect(r.commands).toContain("SA 1");
+    expect(rig.writes).toContain("SA 1");
+    await rig.stop();
+  });
+});
+
 describe("QuarkNetOps.scalers", () => {
   it("measures one point with integer counts and restores the session", async () => {
     const { rig, ops } = await setup();
@@ -99,6 +137,15 @@ describe("QuarkNetOps.thresholdScan", () => {
     expect(out.points).toHaveLength(3);
     expect(out.stopped).toBe("completed");
     expect(out.restore.ok).toBe(true);
+    await rig.stop();
+  });
+
+  it("rejects seconds that are not an integer 1..3600 (finding 4)", async () => {
+    const { rig, ops } = await setup();
+    const base = { channel: 0, fromMv: 100, toMv: 200, stepMv: 100 };
+    for (const seconds of [0, 1.5, 3601, 1e9, Infinity, NaN]) {
+      expect((await errorOf(ops.thresholdScan({ ...base, seconds }))).status).toBe(400);
+    }
     await rig.stop();
   });
 

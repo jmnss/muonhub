@@ -3,8 +3,8 @@
  * QuarkNet agent (spec 0093 FR4, FR4b). This is a thin layer over the engine: validation of what a
  * person typed, one job at a time, the abort handle, and the saving of a calibration. It exists in
  * two forms behind the same interface:
- *  - `QuarkNetOps` here, used in-process (standalone CLI, and by the control socket),
- *  - `HttpQnClient` (cli/http-client.ts), which calls a running daemon's control socket.
+ *  - `QuarkNetOps` here, used in-process (standalone CLI, and by the owner-only qn-control.sock),
+ *  - `HttpQnClient` (cli/http-client.ts), which calls a running daemon's control sockets.
  *
  * Every command the operations cause goes through the agent's command queue, so it is in the raw
  * layer and the event log; `onCommand` lets the caller show each one ("> CMD").
@@ -137,7 +137,7 @@ export interface QnOps {
   abort(): Promise<boolean>;
 }
 
-/** What the local panel needs: the CLI operations plus the explicit `SA 1` (never part of the control socket). */
+/** What the local panel needs: the CLI operations plus the explicit `SA 1` button. */
 export interface QnPanelOps extends QnOps {
   saveToBoard(): Promise<{ commands: string[] }>;
 }
@@ -190,6 +190,14 @@ export class QuarkNetOps implements QnPanelOps {
     }
     const checked = validateConsoleLine(line);
     if (!checked.ok) throw new QnOpsError(400, checked.reason);
+    // A line that changes the board never runs under a calibration job or an open HV session (it
+    // would alter or be undone by their temporary settings); `SA` has the stricter guards of
+    // saveToBoard: science session only.
+    if (/^SA\b/i.test(checked.line)) {
+      this.assertCanSaveToBoard();
+    } else if (classifyCommand(checked.line) !== "query") {
+      this.assertIdle();
+    }
     const before = this.agent.status().session?.id ?? null;
     const commands: string[] = [];
     const off = this.agent.onCommand((t) => commands.push(t));
@@ -221,6 +229,9 @@ export class QuarkNetOps implements QnPanelOps {
 
   async thresholdScan(o: ThresholdScanRequest, h: JobHandlers = {}): Promise<ThresholdScanOutcome> {
     const channel = asChannel("channel", o.channel);
+    if (!Number.isInteger(o.seconds) || o.seconds < 1 || o.seconds > MAX_SCALER_SECONDS) {
+      throw new QnOpsError(400, `seconds must be between 1 and ${String(MAX_SCALER_SECONDS)}`);
+    }
     return this.run("threshold scan", h, true, async (signal) => {
       const r = await runThresholdScanDetailed(this.agent, {
         channel,
@@ -400,11 +411,16 @@ export class QuarkNetOps implements QnPanelOps {
    * (a calibration job or an open HV session would save its temporary settings), and only ever on
    * an explicit request: nothing else in the agent sends it.
    */
-  async saveToBoard(): Promise<{ commands: string[] }> {
+  /** No calibration job and no open HV session (their temporary settings must not be touched). */
+  private assertIdle(): void {
     if (this.job !== null) throw new QnOpsError(409, `a ${this.job.name} is running`);
     if (this.hv !== null) {
       throw new QnOpsError(409, "an HV plateau session is open: finish or stop it first");
     }
+  }
+
+  private assertCanSaveToBoard(): void {
+    this.assertIdle();
     const session = this.agent.status().session;
     if (session === null)
       throw new QnOpsError(409, "no session is running: the board is not configured");
@@ -414,6 +430,10 @@ export class QuarkNetOps implements QnPanelOps {
         "the board is in a calibration session: its settings are temporary",
       );
     }
+  }
+
+  async saveToBoard(): Promise<{ commands: string[] }> {
+    this.assertCanSaveToBoard();
     const commands: string[] = [];
     const off = this.agent.onCommand((t) => commands.push(t));
     try {

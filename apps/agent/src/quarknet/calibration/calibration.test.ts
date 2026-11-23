@@ -428,6 +428,24 @@ describe("threshold scan against the virtual board", () => {
     await r.stop();
   }, 90_000);
 
+  it("rejects a non-finite duration before touching the board", async () => {
+    const r = await startedRig();
+    const before = r.writes.length;
+    await expect(
+      runThresholdScan(r.agent, {
+        channel: 0,
+        fromMv: 100,
+        toMv: 200,
+        stepMv: 100,
+        seconds: Number.POSITIVE_INFINITY,
+        onPoint: () => undefined,
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow(RangeError);
+    expect(r.writes.length).toBe(before);
+    await r.stop();
+  });
+
   it("rejects an invalid range before touching the board", async () => {
     const r = await startedRig();
     const before = r.writes.length;

@@ -343,7 +343,9 @@ export async function runThresholdScanDetailed(
 ): Promise<ThresholdScanResult> {
   const steps = stepsOf(o.fromMv, o.toMv, o.stepMv);
   formatTlCommand(o.channel, o.fromMv); // validates the channel
-  if (!(o.seconds > 0)) throw new RangeError("seconds must be a positive number");
+  if (!Number.isFinite(o.seconds) || !(o.seconds > 0)) {
+    throw new RangeError("seconds must be a positive, finite number");
+  }
   const saved = currentSession(agent);
   const result: ThresholdScanResult = {
     points: [],

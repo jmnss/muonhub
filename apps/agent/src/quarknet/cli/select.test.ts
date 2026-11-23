@@ -25,4 +25,34 @@ describe("chooseMode", () => {
     expect(r.mode).toBe("error");
     if (r.mode === "error") expect(r.message).toMatch(/permission|sudo|group/);
   });
+
+  it("a mutating command needs qn-control.sock: denied there is an error pointing at the service user", () => {
+    const r = chooseMode({
+      probe: "answers",
+      writeProbe: "denied",
+      needsWrite: true,
+      port: "/dev/ttyUSB0",
+    });
+    expect(r.mode).toBe("error");
+    if (r.mode === "error") expect(r.message).toMatch(/sudo -u/);
+  });
+
+  it("a mutating command uses the daemon when qn-control.sock answers; a read-only one needs only control.sock", () => {
+    expect(chooseMode({ probe: "answers", writeProbe: "answers", needsWrite: true })).toEqual({
+      mode: "daemon",
+    });
+    expect(chooseMode({ probe: "answers", writeProbe: "denied", needsWrite: false })).toEqual({
+      mode: "daemon",
+    });
+  });
+
+  it("never opens the port when control.sock answers but qn-control.sock is absent", () => {
+    const r = chooseMode({
+      probe: "answers",
+      writeProbe: "absent",
+      needsWrite: true,
+      port: "/dev/ttyUSB0",
+    });
+    expect(r.mode).toBe("error");
+  });
 });

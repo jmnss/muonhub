@@ -1,8 +1,9 @@
 /**
  * The QuarkNet routes of the control socket (spec 0093 FR4, FR4b): what `muonhub-agent quarknet ...`
- * uses when a daemon is running. The socket is local only (a Unix socket, mode 0660, group muonhub,
- * in a 0750 directory: see control.ts), so these routes need no token, and no browser can reach them
- * (no TCP, hence no CSRF or DNS rebinding). The panel does NOT get these routes in this step: its
+ * uses when a daemon is running. Local Unix sockets only (see control.ts), so these routes need no
+ * token, and no browser can reach them (no TCP, hence no CSRF or DNS rebinding). The three GET
+ * queries (status, hv, calibrations) are served on the group-readable `control.sock`; every
+ * mutating route only on the owner-only (0600) `qn-control.sock` (scope "all"). The panel does NOT get these routes in this step: its
  * console stays behind `maintenanceMode` (Task 11b).
  *
  * Bodies are JSON, at most 8 KiB, validated with zod. Long jobs (`scalers`, `threshold`,
@@ -86,15 +87,27 @@ function json(res: ServerResponse, status: number, value: unknown): void {
 const toError = (e: unknown): QnOpsError =>
   e instanceof QnOpsError ? e : new QnOpsError(500, e instanceof Error ? e.message : String(e));
 
-/** Handles one request; false when the path is not a QuarkNet route (the caller answers 404). */
+/** The read-only queries: the only QuarkNet routes of the group-readable control socket. */
+const READ_ONLY_ROUTES: ReadonlySet<string> = new Set([
+  "GET /quarknet/status",
+  "GET /quarknet/hv",
+  "GET /quarknet/calibrations",
+]);
+
+/**
+ * Handles one request; false when the path is not a route of this scope (the caller answers 404).
+ * `read`: only the read-only queries; `all`: every route (the owner-only socket).
+ */
 export function handleQuarkNetRoute(
   ops: QnOps,
   req: IncomingMessage,
   res: ServerResponse,
+  scope: "read" | "all",
 ): boolean {
   const path = (req.url ?? "").split("?")[0] ?? "";
   if (!path.startsWith("/quarknet/")) return false;
   const route = `${req.method ?? ""} ${path}`;
+  if (scope === "read" && !READ_ONLY_ROUTES.has(route)) return false;
 
   const reply = <T>(status: number, fn: () => Promise<T>): void => {
     fn().then(

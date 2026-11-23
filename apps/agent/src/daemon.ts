@@ -44,6 +44,8 @@ export interface DaemonOptions {
   mirrorLogDir?: string | null;
   /** Control socket path (default `<runtimeDir>/control.sock`); `null` disables it. */
   controlSocket?: string | null;
+  /** Owner-only socket of the mutating QuarkNet routes (default `<runtimeDir>/qn-control.sock`). */
+  quarknetControlSocket?: string | null;
   /** The QuarkNet operations of the CLI, served on the control socket (QuarkNet daemons only). */
   quarknet?: QnOps;
   /** The QuarkNet pages of the local panel (QuarkNet daemons only). */
@@ -109,6 +111,10 @@ export class Daemon {
         ? null
         : new ControlServer({
             path: controlPath,
+            quarknetPath:
+              o.quarknetControlSocket === undefined
+                ? join(config.runtimeDir, "qn-control.sock")
+                : o.quarknetControlSocket,
             status: () => agent.panelStatus(),
             reporter: agent.reporter,
             ...(o.quarknet === undefined ? {} : { quarknet: o.quarknet }),

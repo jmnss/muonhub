@@ -13,7 +13,7 @@ Spec: [`specs/0087-agent-daemon/spec.md`](../../specs/0087-agent-daemon/spec.md)
 | Agent code | `/opt/muonhub/agent` |
 | Configuration | `/etc/muonhub/agent.json` (root:muonhub, 0640) |
 | State (private, 0700) | `/var/lib/muonhub`: `agent.db` (SQLite, all raw lines), `credentials` (refresh token, 0600), `panel-token` (0600), `binding.json`, `raw/*.log` |
-| Runtime (0750, group `muonhub`) | `/run/muonhub/raw.sock` (raw mirror) and `control.sock` (used by `muonhub-agent status`), both 0660 |
+| Runtime (0750, group `muonhub`) | `/run/muonhub/raw.sock` (raw mirror) `control.sock` (read-only: `muonhub-agent status`, QuarkNet queries), both 0660, and, on a QuarkNet agent, `qn-control.sock` (board control), **0600, service user only** |
 | Panel port | `muonhub-agent-panel.socket` holds `127.0.0.1:8787` and passes it to the daemon (socket activation), so the port stays reserved across restarts |
 | Command | `/usr/local/bin/muonhub-agent` |
 
@@ -84,9 +84,13 @@ wired for this device type yet; everything is stored in `agent.db` (`qn_*` table
 `muonhub-agent quarknet <command>` (built path: `node apps/agent/dist/cli.js quarknet ...`).
 The daemon keeps sole ownership of the serial port (ADR-007), so there are two ways in:
 
-- **A. Through the running daemon.** The CLI talks to the daemon's control socket
-  (`<runtimeDir>/control.sock`, a Unix socket with mode 0660, group `muonhub`, in a 0750 directory:
-  local only, no TCP, no token). Use it from the service user, root or a member of group `muonhub`.
+- **A. Through the running daemon.** The CLI talks to the daemon over Unix sockets (local only, no
+  TCP, no token) in the 0750 runtime directory. `control.sock` (0660, group `muonhub`) is
+  read-only: `quarknet status` and the `calibrations` list work for any group member. Every command
+  that can change the board or the store (console, scalers, threshold, hv, `calibrations --apply`)
+  uses `qn-control.sock` (mode 0600, owner = the service user): on a lab install run
+  `sudo -u <service user> muonhub-agent quarknet ...`. Group membership is not enough, by design
+  (ADR-009).
 - **B. Standalone**, when no daemon answers on the socket: add `--port <serial device>` and the CLI
   opens the port itself, with the same code and the same local database as the daemon. Stop the
   daemon first; the operating system's port lock refuses a second opener. The agent then runs its
@@ -94,7 +98,7 @@ The daemon keeps sole ownership of the serial port (ADR-007), so there are two w
   session when the command ends.
 
 The CLI uses A when the socket answers, else B when `--port` is given, else it explains what to do.
-A socket that exists but refuses you is an error (never a reason to open the port).
+A socket that exists but refuses you (including a runtime directory you cannot search) is an error, never a reason to open the port.
 
 Configuration in mode B: the agent configuration file when it exists (`--config`, else
 `MUONHUB_AGENT_CONFIG`, else `/etc/muonhub/agent.json`), with `--port` replacing its `source`. The

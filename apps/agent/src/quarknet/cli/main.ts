@@ -114,7 +114,17 @@ export async function runQuarkNetCli(
     /* no configuration file: the default runtime directory */
   }
   const socketPath = join(runtimeDir, "control.sock");
-  const chosen = chooseMode({ probe: await probeControlSocket(socketPath), port: a.port });
+  const writeSocketPath = join(runtimeDir, "qn-control.sock");
+  // Only `status` and a plain `calibrations` list read; the rest changes the board or the store.
+  const needsWrite =
+    a.command.cmd !== "status" &&
+    !(a.command.cmd === "calibrations" && a.command.apply === undefined);
+  const chosen = chooseMode({
+    probe: await probeControlSocket(socketPath),
+    writeProbe: needsWrite ? await probeControlSocket(writeSocketPath) : undefined,
+    needsWrite,
+    port: a.port,
+  });
   if (chosen.mode === "error") {
     io.err(`${chosen.message}\n${QUARKNET_USAGE}`);
     return 1;
@@ -124,7 +134,7 @@ export async function runQuarkNetCli(
   try {
     let ops: QnOps;
     if (chosen.mode === "daemon") {
-      ops = new HttpQnClient(socketPath);
+      ops = new HttpQnClient(socketPath, writeSocketPath);
     } else {
       const s = await openStandalone({
         configPath,

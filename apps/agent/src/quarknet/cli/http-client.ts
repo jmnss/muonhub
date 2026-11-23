@@ -1,5 +1,6 @@
 /**
- * `QnOps` over the daemon's control socket (mode A of the CLI): the same interface as the in-process
+ * `QnOps` over the daemon's control sockets (mode A of the CLI): the read-only GET queries go to the
+ * group-readable `control.sock`, every mutating request to the owner-only `qn-control.sock`: the same interface as the in-process
  * `QuarkNetOps`, so the CLI has one code path. Long jobs are NDJSON streams (see
  * panel/control-quarknet.ts); `abort()` is a separate request so the stream can still deliver the
  * restore outcome after Ctrl-C.
@@ -32,14 +33,18 @@ type StreamEvent =
   | { type: "error"; status: number; message: string };
 
 export class HttpQnClient implements QnOps {
-  constructor(private readonly socketPath: string) {}
+  /** `readSocket`: control.sock (GET queries); `writeSocket`: qn-control.sock (default: the same). */
+  constructor(
+    private readonly readSocket: string,
+    private readonly writeSocket: string = readSocket,
+  ) {}
 
-  private connectionError(error: NodeJS.ErrnoException): Error {
+  private connectionError(error: NodeJS.ErrnoException, socketPath: string): Error {
     return new Error(
       error.code === "ENOENT" || error.code === "ECONNREFUSED"
-        ? `cannot reach the daemon at ${this.socketPath} (is it running?)`
+        ? `cannot reach the daemon at ${socketPath} (is it running?)`
         : error.code === "EACCES"
-          ? `no permission for ${this.socketPath}: run with sudo or add yourself to group muonhub`
+          ? `no permission for ${socketPath}: run as the service user (sudo -u <service user> muonhub-agent quarknet ...)`
           : error.message,
     );
   }
@@ -51,10 +56,11 @@ export class HttpQnClient implements QnOps {
     payload: unknown,
     onEvent?: (e: StreamEvent) => void,
   ): Promise<unknown> {
+    const socketPath = method === "GET" ? this.readSocket : this.writeSocket;
     return new Promise((resolve, reject) => {
       const req = request(
         {
-          socketPath: this.socketPath,
+          socketPath,
           path,
           method,
           headers: { "content-type": "application/json" },
@@ -87,7 +93,7 @@ export class HttpQnClient implements QnOps {
               else onEvent?.(ev);
             }
           });
-          res.on("error", (e) => reject(this.connectionError(e)));
+          res.on("error", (e) => reject(this.connectionError(e, socketPath)));
           res.on("end", () => {
             if (streaming) {
               if (failure !== null) reject(failure);
@@ -127,7 +133,7 @@ export class HttpQnClient implements QnOps {
           });
         },
       );
-      req.on("error", (e: NodeJS.ErrnoException) => reject(this.connectionError(e)));
+      req.on("error", (e: NodeJS.ErrnoException) => reject(this.connectionError(e, socketPath)));
       req.end(payload === undefined ? undefined : JSON.stringify(payload));
     });
   }
