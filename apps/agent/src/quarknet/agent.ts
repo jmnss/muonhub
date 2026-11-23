@@ -327,6 +327,7 @@ export class QuarkNetAgent {
   private readonly throttle = new Map<string, number>();
   private readonly listeners = new Set<(e: QnAgentEvent) => void>();
   private readonly rawListeners = new Set<(line: FramedLine) => void>();
+  private readonly commandListeners = new Set<(text: string, origin: CommandOrigin) => void>();
   private readonly extraStatus = new Map<string, () => unknown>();
 
   constructor(private readonly d: QuarkNetAgentDeps) {
@@ -564,6 +565,15 @@ export class QuarkNetAgent {
     });
   }
 
+  /**
+   * A tap on every command written to the board (after it was recorded in the raw layer), with its
+   * origin: the CLI prints these so the user sees everything that is sent on their behalf.
+   */
+  onCommand(fn: (text: string, origin: CommandOrigin) => void): () => void {
+    this.commandListeners.add(fn);
+    return () => this.commandListeners.delete(fn);
+  }
+
   /** A tap on every framed incoming line (raw mirror, bridge). */
   onRawLine(fn: (line: FramedLine) => void): () => void {
     this.rawListeners.add(fn);
@@ -764,6 +774,13 @@ export class QuarkNetAgent {
     if (!recorded) throw new Error(`raw store failed: "${text}" was not sent to the board`);
     if (origin === "manual") {
       this.reporter.report("info", "quarknet-console", `console command: ${text}`);
+    }
+    for (const fn of this.commandListeners) {
+      try {
+        fn(text, origin);
+      } catch (error) {
+        this.reporter.report("warn", "quarknet-command-listener", errorText(error));
+      }
     }
   }
 

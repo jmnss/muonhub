@@ -33,6 +33,7 @@ import {
 } from "./store/sqlite.js";
 import { QuarkNetAgent } from "./quarknet/agent.js";
 import { QUARKNET_6000 } from "./quarknet/device-type.js";
+import { QuarkNetOps } from "./quarknet/ops.js";
 import { QuarkNetStore } from "./quarknet/store.js";
 import { createVirtualQuarkNet } from "@muonhub/simulator";
 import type { RefreshTokenSupport } from "./sync/auth.js";
@@ -159,7 +160,15 @@ export async function buildDaemon(
  * wired for this device type yet (the shared device-type contract is unchanged), so there is no
  * provider, setup wizard or uploader: everything is recorded locally.
  */
-async function buildQuarkNetDaemon(config: AgentConfig, reporter: Reporter): Promise<Daemon> {
+/**
+ * The QuarkNet agent of a configuration: serial (or virtual) source, the local SQLite store. Used by
+ * the daemon and by the standalone CLI (`muonhub-agent quarknet ... --port`), so both run exactly
+ * the same code on the same store.
+ */
+export async function createQuarkNetAgent(
+  config: AgentConfig,
+  reporter: Reporter,
+): Promise<{ agent: QuarkNetAgent; close: () => void }> {
   const dbPath = stateFile(config, "agent.db");
   const driver =
     config.storage.driver === "better-sqlite3"
@@ -202,11 +211,17 @@ async function buildQuarkNetDaemon(config: AgentConfig, reporter: Reporter): Pro
     diskProbe: createStatfsProbe(config.stateDir),
     disk: config.disk,
   });
+  return { agent, close: () => localStore.close() };
+}
+
+async function buildQuarkNetDaemon(config: AgentConfig, reporter: Reporter): Promise<Daemon> {
+  const { agent } = await createQuarkNetAgent(config, reporter);
   return new Daemon({
     agent,
     config,
     panelToken: loadOrCreatePanelToken(stateFile(config, "panel-token")),
     setup: null,
     panelFd: adoptListenFd(),
+    quarknet: new QuarkNetOps(agent),
   });
 }

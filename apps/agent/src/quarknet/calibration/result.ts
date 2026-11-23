@@ -4,7 +4,7 @@
  * next to it.
  */
 import { v2 } from "@muonhub/shared";
-import type { PlateauData, QuarkNetStore } from "../store.js";
+import type { PlateauData, QnSessionConfig, QuarkNetStore } from "../store.js";
 import type { OperatingPoint, PlateauPoint } from "./plateau.js";
 
 export type Channel = 0 | 1 | 2 | 3;
@@ -67,6 +67,40 @@ export function buildCalibration(o: BuildCalibrationInput): v2.Calibration {
 /** The next free calibration version of a device (append-only: versions only grow). */
 export function nextCalibrationVersion(store: QuarkNetStore, deviceId: string): number {
   return (store.latestCalibration(deviceId)?.version ?? 0) + 1;
+}
+
+/**
+ * The session configuration that applies a stored calibration: its thresholds replace the current
+ * ones (origin `calibration`). High voltages cannot be set by software: they come back as notes for
+ * the person at the potentiometers. Throws when the calibration has no threshold at all.
+ */
+export function applyCalibrationToConfig(
+  base: QnSessionConfig,
+  calibration: v2.Calibration,
+): { config: QnSessionConfig; applied: Record<string, number>; notes: string[] } {
+  const thresholdsMv = { ...base.thresholdsMv };
+  const applied: Record<string, number> = {};
+  const notes: string[] = [];
+  for (const [name, p] of Object.entries(calibration.parameters)) {
+    const t = /^thresholdCh([0-3])Mv$/.exec(name);
+    const hv = /^hvCh([0-3])V$/.exec(name);
+    if (t !== null) {
+      const ch = t[1] as "0" | "1" | "2" | "3";
+      thresholdsMv[ch] = p.value;
+      applied[ch] = p.value;
+    } else if (hv !== null) {
+      notes.push(
+        `${name} = ${String(p.value)} V is not applied by software: set the channel ${String(hv[1])} potentiometer by hand and check it with the multimeter.`,
+      );
+    }
+  }
+  if (Object.keys(applied).length === 0) {
+    throw new RangeError(
+      `calibration version ${String(calibration.version)} has no thresholds to apply` +
+        (notes.length > 0 ? ` (${notes.join(" ")})` : ""),
+    );
+  }
+  return { config: { ...base, thresholdsMv, origin: "calibration" }, applied, notes };
 }
 
 export interface PlateauRecord {

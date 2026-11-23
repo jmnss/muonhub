@@ -79,6 +79,57 @@ the status shows `quarknet.lastError`, the event log gets an error row, and the 
 backoff. Every reconnect, board reset or configuration change is a new session. Cloud sync is not
 wired for this device type yet; everything is stored in `agent.db` (`qn_*` tables and the raw layer).
 
+### QuarkNet command line: console, scalers, calibration
+
+`muonhub-agent quarknet <command>` (built path: `node apps/agent/dist/cli.js quarknet ...`).
+The daemon keeps sole ownership of the serial port (ADR-007), so there are two ways in:
+
+- **A. Through the running daemon.** The CLI talks to the daemon's control socket
+  (`<runtimeDir>/control.sock`, a Unix socket with mode 0660, group `muonhub`, in a 0750 directory:
+  local only, no TCP, no token). Use it from the service user, root or a member of group `muonhub`.
+- **B. Standalone**, when no daemon answers on the socket: add `--port <serial device>` and the CLI
+  opens the port itself, with the same code and the same local database as the daemon. Stop the
+  daemon first; the operating system's port lock refuses a second opener. The agent then runs its
+  normal start sequence (`CD`, queries, `TL`/`WC`/gate/`ST`, `CE`) before your command, and ends the
+  session when the command ends.
+
+The CLI uses A when the socket answers, else B when `--port` is given, else it explains what to do.
+A socket that exists but refuses you is an error (never a reason to open the port).
+
+Configuration in mode B: the agent configuration file when it exists (`--config`, else
+`MUONHUB_AGENT_CONFIG`, else `/etc/muonhub/agent.json`), with `--port` replacing its `source`. The
+state (SQLite `agent.db`) is in its `stateDir`; if that is not writable for you, pass
+`--state-dir <dir>` (or run as the service user). With no configuration file at all, `--port` alone
+is enough and the state goes to `${XDG_STATE_HOME:-~/.local/state}/muonhub`. A minimal file for the
+LEOPARD board on a workstation (save as `~/muonhub-qn.json`, use `--config ~/muonhub-qn.json`):
+
+```json
+{
+  "deviceType": "quarknet-6000",
+  "stateDir": "/home/USER/.local/state/muonhub",
+  "runtimeDir": "/home/USER/.local/state/muonhub",
+  "source": { "kind": "serial", "path": "/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0" },
+  "panel": { "enabled": false },
+  "mirror": { "enabled": false },
+  "quarknet": { "activeChannels": [0, 1], "fold": 2, "thresholdsMv": { "0": 650, "1": 925 } }
+}
+```
+
+| Command | What it does |
+|---|---|
+| `quarknet status` | session and purpose, channels, fold, thresholds, gate, clock Hz, GPS, last scaler line with rates ± sqrt(N)/T, last error, gaps/late/orphans |
+| `quarknet console` | interactive prompt; one line at a time, printable ASCII, at most 64 characters, no CR/LF. Queries stay in the session; any other command prints `(new session: ...)`. `exit` or Ctrl-D leaves |
+| `quarknet console --send "DS" --send "TL"` | the same, non-interactive |
+| `quarknet scalers [--seconds 60]` | one `RB` ... `DS` measurement: hex and decimal counts, rate per minute ± sigma, expected accidentals, host interval and the CPLD S5 cross-check |
+| `quarknet calibrate threshold --channel N --from MV --to MV --step MV [--seconds 10]` | threshold scan, each point live, table and text plot at the end. Ctrl-C aborts and restores the configuration |
+| `quarknet calibrate hv --channel N --reference M [--seconds 120]` | guided plateau: you type the voltage read at the power distribution box (`0.85`, `0,85`, `850 mV`); `u` undoes the last point, `d` finishes; accept the suggestion, override with your voltage, or discard. Saves a versioned calibration |
+| `quarknet calibrations [--apply VERSION]` | list stored calibrations, or apply one's thresholds (starts a new session; HV values are reminders: set them by hand) |
+
+Every command the CLI causes is printed as `> CMD`, and is stored in the raw layer (console lines
+are flagged as manual). Calibration runs are their own session (purpose `calibration`) and the
+previous configuration is restored at the end. A point discarded by a board reset or another
+command is shown as discarded and never plotted.
+
 ## First-time setup (sign in, station, device, stream)
 
 ```bash

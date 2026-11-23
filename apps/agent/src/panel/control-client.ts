@@ -36,3 +36,21 @@ export function fetchControlStatus(socketPath: string): Promise<string> {
     req.end();
   });
 }
+
+/** Does a daemon answer on its control socket? `denied`: the socket exists but we may not use it. */
+export function probeControlSocket(socketPath: string): Promise<"answers" | "absent" | "denied"> {
+  return new Promise((resolve) => {
+    const req = request(
+      { socketPath, path: "/status.json", method: "GET", timeout: 2000 },
+      (res) => {
+        res.resume();
+        resolve("answers");
+      },
+    );
+    req.on("timeout", () => req.destroy(new Error("timeout")));
+    req.on("error", (error: NodeJS.ErrnoException) =>
+      resolve(error.code === "ENOENT" || error.code === "ECONNREFUSED" ? "absent" : "denied"),
+    );
+    req.end();
+  });
+}

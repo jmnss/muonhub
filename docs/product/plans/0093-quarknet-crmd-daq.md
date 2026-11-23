@@ -520,11 +520,17 @@ expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
   apply), `GET|POST /quarknet/console` (maintenance mode only), and a visible command log on
   every calibration page.
 
-- [ ] **Step 1: Failing tests:** every POST without CSRF → 403. `/quarknet/console` → 404 when
+- [x] **Step 1: Failing tests:** every POST without CSRF → 403. `/quarknet/console` → 404 when
       `maintenanceMode` is false. A console line with CR/LF → 400. A threshold form with
       `toMv < fromMv` → 400 with a message. `apply` of a calibration triggers `reconfigure`.
       Plot SVG contains one point per measured step.
-- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** PASS.
+- [x] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** PASS.
+      **11a (CLI, done 2026-11-23):** the CLI items of these steps are done and green: the control
+      channel rejects CR/LF with 400, `apply` of a calibration triggers `reconfigure`, plus the
+      endpoint, renderer, mode-selection and standalone tests (`quarknet/ops.test.ts`,
+      `panel/control-quarknet.test.ts`, `quarknet/cli/*.test.ts`). **The panel pages are 11b**: the
+      CSRF 403, the `maintenanceMode` 404 for `/quarknet/console`, the threshold form 400 and the
+      SVG plot items of Step 1 are still open and Step 5 (security review) waits for them.
 - [ ] **Step 5:** dispatch `security-reviewer` on the panel routes and the control-socket
       change. Apply the verified findings. Commit `feat(agent): QuarkNet calibration assistant,
       console and CLI`.

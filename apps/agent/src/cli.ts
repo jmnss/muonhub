@@ -4,6 +4,8 @@
  *   run                   start the daemon (what the systemd unit runs)
  *   capture ...           baud scan, hex dump, column statistics, proposed device type, fixture;
  *                         with --transcript --send CMD ... it sends commands and saves a JSONL transcript
+ *   quarknet <cmd> ...    console, status, scalers and calibration of a QuarkNet board (spec 0093):
+ *                         through the running daemon, or with --port on its own
  *   panel-url             print the local panel address with its access token (sudo)
  *   status                print the status of the running daemon
  *   outbox list|retry|export   inspect parked items
@@ -19,6 +21,7 @@ import { readPanelToken } from "./panel/token.js";
 import { createShutdown } from "./shutdown.js";
 import { buildDaemon, AGENT_VERSION, stateFile } from "./runtime.js";
 import { openLocalStore } from "./store/sqlite.js";
+import { runQuarkNetCli } from "./quarknet/cli/main.js";
 
 function flag(args: string[], name: string): string | undefined {
   const i = args.indexOf(name);
@@ -102,6 +105,8 @@ async function main(argv: string[]): Promise<number> {
         print: out,
       });
     }
+    case "quarknet":
+      return runQuarkNetCli(args, { configPath: (a) => a.config ?? configPath([]) });
     case "panel-url": {
       const config = await loadConfig(configPath(args));
       // Without socket activation, make sure the process on the port is the service before
@@ -164,7 +169,9 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     default:
-      out("usage: muonhub-agent <run|capture|panel-url|status|outbox|version> [--config path]");
+      out(
+        "usage: muonhub-agent <run|capture|quarknet|panel-url|status|outbox|version> [--config path]",
+      );
       return cmd === undefined || cmd === "help" ? 0 : 2;
   }
 }

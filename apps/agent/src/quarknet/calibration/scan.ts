@@ -395,6 +395,34 @@ export async function runThresholdScan(
   return (await runThresholdScanDetailed(agent, o)).points;
 }
 
+// ── one scaler point ───────────────────────────────────────────────────────────────────────────
+
+/**
+ * One `RB ... DS` measurement of the current configuration (the CLI's `scalers`): runs as a
+ * calibration session (no periodic `ST` reset can land inside it) and restores the previous
+ * configuration afterwards. x of the point is 0 (there is no scanned quantity).
+ */
+export async function runScalersPoint(
+  agent: CalibrationAgent,
+  o: MeasureOptions,
+): Promise<{ point: PlateauPoint; restore: RestoreOutcome }> {
+  if (!(o.seconds > 0) || !Number.isFinite(o.seconds)) {
+    throw new RangeError("seconds must be a positive number");
+  }
+  const saved = currentSession(agent);
+  await agent.reconfigure(calibrationConfig(saved.config), "calibration");
+  try {
+    const point = await measurePoint(agent, 0, o);
+    return { point, restore: await restore(agent, saved) };
+  } catch (e) {
+    const outcome = await restore(agent, saved);
+    if (!outcome.ok && e instanceof PointDiscardedError) {
+      throw new PointDiscardedError(e.x, `${e.reason}; ${outcome.error ?? "restore failed"}`);
+    }
+    throw e;
+  }
+}
+
 // ── high-voltage plateau ───────────────────────────────────────────────────────────────────────
 
 export interface HvPointOptions extends TimeOptions {

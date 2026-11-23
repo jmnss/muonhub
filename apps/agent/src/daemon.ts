@@ -11,6 +11,7 @@ import { RawMirror } from "./mirror/mirror.js";
 import { ControlServer } from "./panel/control.js";
 import { PanelServer } from "./panel/server.js";
 import type { SetupApi } from "./panel/setup.js";
+import type { QnOps } from "./quarknet/ops.js";
 import type { Reporter } from "./reporter.js";
 import type { SourceSupervisor } from "./sources/supervisor.js";
 import type { AgentStatus } from "./status.js";
@@ -42,6 +43,8 @@ export interface DaemonOptions {
   mirrorLogDir?: string | null;
   /** Control socket path (default `<runtimeDir>/control.sock`); `null` disables it. */
   controlSocket?: string | null;
+  /** The QuarkNet operations of the CLI, served on the control socket (QuarkNet daemons only). */
+  quarknet?: QnOps;
   /** Listening descriptor passed by systemd socket activation, if any. */
   panelFd?: number | null;
   panelFailDelayMs?: number;
@@ -104,6 +107,7 @@ export class Daemon {
             path: controlPath,
             status: () => agent.panelStatus(),
             reporter: agent.reporter,
+            ...(o.quarknet === undefined ? {} : { quarknet: o.quarknet }),
           });
     if (this.bridge !== null) {
       agent.registerStatus("bridge", () => ({

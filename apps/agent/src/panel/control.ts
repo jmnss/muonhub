@@ -1,19 +1,28 @@
 /**
  * Local control socket (`<runtimeDir>/control.sock`, mode 0660, group muonhub): `muonhub-agent
  * status` reads the daemon status here, so it never needs the panel token or TCP. It serves exactly
- * one read-only route and nothing else; access is decided by the file permissions of the socket and
- * of `/run/muonhub` (0750, group muonhub).
+ * read-only route and, for a QuarkNet daemon only, the `/quarknet/*` routes of the CLI (console,
+ * calibration; control-quarknet.ts). Access is decided by the file permissions of the socket (0660)
+ * and of `/run/muonhub` (0750, group muonhub): Unix socket only, never TCP, so no browser reaches it.
  */
 import { chmodSync, existsSync, statSync, unlinkSync } from "node:fs";
 import { createServer, type Server } from "node:http";
+import type { QnOps } from "../quarknet/ops.js";
 import type { Reporter } from "../reporter.js";
 import type { AgentStatus } from "../status.js";
+import { handleQuarkNetRoute } from "./control-quarknet.js";
 
 export class ControlServer {
   private server: Server | null = null;
 
   constructor(
-    private readonly o: { path: string; status: () => AgentStatus; reporter: Reporter },
+    private readonly o: {
+      path: string;
+      status: () => AgentStatus;
+      reporter: Reporter;
+      /** The QuarkNet operations of the CLI (only a QuarkNet daemon has them). */
+      quarknet?: QnOps;
+    },
   ) {}
 
   start(): Promise<void> {
@@ -27,6 +36,11 @@ export class ControlServer {
         if (req.method === "GET" && req.url === "/status.json") {
           res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
           res.end(JSON.stringify(this.o.status()));
+        } else if (
+          this.o.quarknet !== undefined &&
+          handleQuarkNetRoute(this.o.quarknet, req, res)
+        ) {
+          return;
         } else {
           res.writeHead(404, { "content-type": "text/plain" }).end("Not found");
         }
