@@ -486,14 +486,19 @@ expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
   - `parseVoltageInput(s: string): { ok: true; volts: number } | { ok: false; reason: string }`
 - A USB loss during a point → that point is discarded and reported, never plotted.
 
-- [ ] **Step 1: Failing tests** with the virtual board at high `speed`: the threshold scan
+- [x] **Step 1: Failing tests** with the virtual board at high `speed`: the threshold scan
       returns falling singles. An HV scan over the sigmoid → `suggestOperatingPoint` picks the
       same x on every run (seeded) and that x lies at the plateau start ± 1 step. A flat-free
       curve → `null`. `buildCalibration` output passes `v2.CalibrationSchema`. `parseVoltageInput`:
       `"0,85"` → 0.85, `"850 mV"` → 0.85, `"0.85V"` → 0.85, `"abc"`/`""`/`"-1"` → error.
       `power cycle during a point discards it`.
-- [ ] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** PASS (CA5).
-- [ ] **Step 5:** commit `feat(agent): QuarkNet calibration engine`.
+- [x] **Step 2:** FAIL. **Step 3:** implement. **Step 4:** PASS (CA5).
+      _Log 2026-11-23:_ red first (modules missing), then 30 calibration tests green. The plateau
+      rule uses a 2 sigma band with a 2 % floor instead of 1 sigma (a true flat curve leaves a
+      1 sigma band 32 % of the time; see `plateau.ts`). The scan stops at the first discarded
+      point; calibration sessions set `ST 3 255` so a periodic report never resets the scalers
+      mid-point.
+- [x] **Step 5:** commit `feat(agent): QuarkNet calibration engine`.
 
 ### Task 11: Panel pages, console, CLI
 
