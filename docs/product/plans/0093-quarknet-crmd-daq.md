@@ -185,7 +185,7 @@ A virtual board in `packages/simulator` makes everything testable without hardwa
   - `validateConsoleLine(line: string): { ok: true; line: string } | { ok: false; reason: string }`
     (trimmed, 1..64 chars, printable ASCII 0x20–0x7E only)
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
 ```ts
 expect(formatWcCommand([0, 1], 2)).toBe("WC 00 13");
 expect(formatWcCommand([0, 1, 2, 3], 2)).toBe("WC 00 1F");
@@ -200,8 +200,10 @@ expect(classifyCommand("XYZ")).toBe("config");
 expect(validateConsoleLine("TL 0 300\r\nRE").ok).toBe(false);
 expect(validateConsoleLine("  DG ")).toEqual({ ok: true, line: "DG" });
 ```
-- [ ] **Step 2:** run → FAIL. **Step 3:** implement. **Step 4:** run → PASS.
-- [ ] **Step 5:** commit `feat(agent): QuarkNet command formatting and classification`.
+- [x] **Step 2:** run → FAIL. **Step 3:** implement. **Step 4:** run → PASS.
+- [x] **Step 5:** commit `feat(agent): QuarkNet command formatting and classification`.
+
+> Adjusted from the 2026-11-23 LEOPARD capture (firmware "Qnet2.5 Vers 1.12"): commands end with CR only (`COMMAND_EOL`); queries are `DG DS DC DT BA TH TI H1 HE HB HS HT V1 V2 V3 TL` (H2 is invalid); `TL` takes positive mV 0..4095; gate ticks are 10 ns register counts (`gateWidthNs`); `parseHexCount` added. The `WC 00 2D` example is `[0,2,3]` with fold 3 (mask bit n = channel n); `[0,1,3]` gives `2B`.
 
 ### Task 3: Event decoder, clock, GPS time (pure)
 
