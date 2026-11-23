@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseTranscript } from "../capture/transcript.js";
-import { TriggerAssembler } from "./assembler.js";
+import { TriggerAssembler, spanTicksForGate } from "./assembler.js";
 import type { AssembledTrigger } from "./assembler.js";
 import { CpldClock, measureCpldHz } from "./clock.js";
 import { eventGpsTimeMs } from "./gps-time.js";
@@ -178,6 +178,18 @@ describe("TriggerAssembler", () => {
     expect(a.orphanLines).toBe(1);
     expect(a.takeOrphans()).toHaveLength(1);
   });
+  it("the continuation window follows the gate width (spanTicksForGate)", () => {
+    expect(spanTicksForGate(10)).toBe(64); // 100 ns gate: the default window
+    expect(spanTicksForGate(0xffff)).toBeGreaterThanOrEqual(Math.ceil((0xffff * 10) / 40));
+    const a = new TriggerAssembler();
+    a.setMaxSpanTicks(spanTicksForGate(4000)); // 40 us gate
+    a.push(dec(line("00001000", "A0 00 00 00 00 00 00 00")), 40);
+    a.push(dec(line("00001000", "00 20 00 00 00 00 00 00")), 40);
+    a.push(dec(line("00001300", "00 00 00 00 00 00 00 00")), 40); // 768 ticks = 30.7 us later
+    const [t] = a.flush();
+    expect(t?.lines).toBe(3);
+    expect(a.orphanLines).toBe(0);
+  });
   it("markMalformed closes the open trigger as truncated so later lines are orphans", () => {
     const a = new TriggerAssembler();
     a.push(dec(line("00001000", "A0 00 00 00 00 00 00 00")), 40);
@@ -237,17 +249,45 @@ describe("CpldClock", () => {
     c.observe(50_000_000, 1000);
     expect(c.hz).toBeNull();
   });
-  it("a gap of more than 3 host seconds is not a measurement", () => {
+  it("a gap of more than 3 host seconds is not a measurement, and keeps the last value", () => {
     const c = new CpldClock();
     c.observe(0, 0);
     c.observe(25_000_000, 1000);
     expect(c.hz).toBe(25_000_000);
     c.observe(25_000_000 + 250_000_000, 11_000);
-    expect(c.hz).toBeNull();
-    c.observe(25_000_000 + 275_000_000, 12_000);
-    expect(c.hz).toBeNull();
-    c.observe(25_000_000 + 300_000_000, 13_000);
     expect(c.hz).toBe(25_000_000);
+    c.observe(25_000_000 + 275_000_000, 12_000);
+    expect(c.hz).toBe(25_000_000);
+  });
+  it("two events 0.4 s apart across one 1PPS tick are one second, not a reset", () => {
+    const c = new CpldClock();
+    c.observe(0, 0);
+    c.observe(25_000_000, 1000);
+    expect(c.hz).toBe(25_000_000);
+    // an event late in second k, then one early in second k+1: host gap 0.4 s, one tick apart
+    c.observe(50_000_000, 1900);
+    c.observe(75_000_000, 2300);
+    expect(c.hz).toBe(25_000_000);
+  });
+  it("stays measured at low trigger rates (Poisson 0.5 Hz on a 25 MHz board)", () => {
+    let state = 99;
+    const uniform = (): number => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return (state + 0.5) / 2 ** 32;
+    };
+    const c = new CpldClock();
+    let t = 0;
+    let observed = 0;
+    let unmeasured = 0;
+    for (let i = 0; i < 2000; i++) {
+      t += -Math.log(uniform()) * 2000; // ms, mean 2 s
+      const k = Math.floor(t / 1000); // last 1PPS tick before the event
+      const jitter = uniform() * 30; // USB delivery delay, ms
+      c.observe((k * 25_000_000) >>> 0, t + jitter);
+      observed++;
+      if (observed > 20 && c.hz === null) unmeasured++;
+    }
+    expect(unmeasured / observed).toBeLessThan(0.02);
   });
   it("measureCpldHz on the real 1PPS words of the LEOPARD capture", () => {
     const entries = parseTranscript(

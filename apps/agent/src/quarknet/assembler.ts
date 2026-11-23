@@ -70,6 +70,19 @@ function build(words: EventWords[], tickNs: number | null, truncated = false): A
   };
 }
 
+const DEFAULT_SPAN_TICKS = 64;
+/** CPLD tick (25 MHz) in ns, nominal: the window only needs to be generous, not exact. */
+const NOMINAL_TICK_NS = 40;
+
+/**
+ * Continuation window, in CPLD ticks, for a gate of `gateTicks` register counts (10 ns each): the
+ * whole gate plus a margin, and never less than the default 64 ticks (2.56 us). A fixed 64 ticks
+ * split triggers into orphans for gates wider than about 2.5 us (code review 2026-11-23).
+ */
+export function spanTicksForGate(gateTicks: number): number {
+  return Math.max(DEFAULT_SPAN_TICKS, Math.ceil((gateTicks * 10) / NOMINAL_TICK_NS) + 16);
+}
+
 export interface TriggerAssemblerOptions {
   /** Largest (line.trigger - first.trigger) mod 2^32 of a continuation line. Default 64 ticks. */
   maxSpanTicks?: number;
@@ -79,12 +92,17 @@ export class TriggerAssembler {
   private current: EventWords[] = [];
   private currentTickNs: number | null = null;
   private orphans: EventWords[] = [];
-  private readonly maxSpanTicks: number;
+  private maxSpanTicks: number;
   /** Continuation lines that belong to no open trigger (never silently dropped; see takeOrphans). */
   orphanLines = 0;
 
   constructor(options: TriggerAssemblerOptions = {}) {
-    this.maxSpanTicks = options.maxSpanTicks ?? 64;
+    this.maxSpanTicks = options.maxSpanTicks ?? DEFAULT_SPAN_TICKS;
+  }
+
+  /** Sets the continuation window for the next lines (at a session start, from its gate). */
+  setMaxSpanTicks(ticks: number): void {
+    this.maxSpanTicks = ticks;
   }
 
   /** Returns the triggers completed by this line (the previous one when a new trigger starts). */

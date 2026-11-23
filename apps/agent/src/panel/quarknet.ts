@@ -418,10 +418,12 @@ export class QuarkNetPanel {
   private async statusPage(csrf: string): Promise<PanelReply> {
     const s = await this.d.ops.status();
     let calibrations: v2.Calibration[] = [];
+    let calibrationsError: string | null = null;
     try {
       calibrations = await this.d.ops.calibrations();
-    } catch {
-      /* shown as "none": the page must still render */
+    } catch (e) {
+      // the page still renders, but never says "none stored" when the store could not be read
+      calibrationsError = e instanceof Error ? e.message : String(e);
     }
     const c = s.session?.config;
     const config =
@@ -447,9 +449,11 @@ export class QuarkNetPanel {
         : `<h2>Last scaler interval</h2><p>${esc(fmtTime(ls.interval.startMs))} to ${esc(fmtTime(ls.interval.endMs))}${ls.ratesPerMin === null ? " (running totals: no rates)" : ""}</p><table><tr><th>Counter</th><th>Counts</th><th>Rate per minute ± sqrt(N)/T</th></tr>${["S0", "S1", "S2", "S3", "S4"].map((n, i) => `<tr><td>${n}</td><td>${esc(ls.interval.s[i] ?? 0)}</td><td>${ls.ratesPerMin === null ? "-" : esc(pm(ls.ratesPerMin[i] ?? 0, ls.sigmaPerMin?.[i] ?? 0))}</td></tr>`).join("")}</table>`;
     const last = calibrations[calibrations.length - 1];
     const lastCal =
-      last === undefined
-        ? "<p>Last calibration: none stored.</p>"
-        : `<p>Last calibration: version ${esc(last.version)} from ${esc(fmtTime(last.validFrom))} (${esc(Object.keys(last.parameters).join(", "))}). <a href="/quarknet/calibrations">Calibrations</a></p>`;
+      calibrationsError !== null
+        ? `<p class="warn">Could not read the calibrations: ${esc(calibrationsError)}</p>`
+        : last === undefined
+          ? "<p>Last calibration: none stored.</p>"
+          : `<p>Last calibration: version ${esc(last.version)} from ${esc(fmtTime(last.validFrom))} (${esc(Object.keys(last.parameters).join(", "))}). <a href="/quarknet/calibrations">Calibrations</a></p>`;
     const save = `<h2>Board memory</h2><p class="muted">Stores the board's current settings in its own memory (<code>SA 1</code>). Never done automatically.</p><form method="post" action="/quarknet/save-to-board">${this.csrfField(csrf)}<button>Save to board...</button></form>`;
     return this.html(
       200,

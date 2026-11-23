@@ -94,6 +94,24 @@ async function dispatch(c: QuarkNetCommand, ops: QnOps, io: CliIo): Promise<numb
   }
 }
 
+/**
+ * The runtime directory from the configuration. Only a MISSING configuration file falls back to
+ * the default; a file that cannot be read or parsed is an error (it used to be swallowed, and the
+ * CLI then looked for the daemon in the wrong directory).
+ */
+export async function runtimeDirOf(
+  configPath: string,
+  fallback: string,
+): Promise<{ ok: true; dir: string } | { ok: false; message: string }> {
+  try {
+    return { ok: true, dir: (await loadConfig(configPath)).runtimeDir };
+  } catch (e) {
+    const code = (e as { cause?: { code?: unknown } }).cause?.code;
+    if (code === "ENOENT") return { ok: true, dir: fallback };
+    return { ok: false, message: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 export async function runQuarkNetCli(
   args: string[],
   env: { configPath: (a: { config?: string }) => string },
@@ -107,12 +125,13 @@ export async function runQuarkNetCli(
   const a = parsed.value;
   const configPath = env.configPath(a);
   // The control socket lives in the runtime directory of the configuration (default /run/muonhub).
-  let runtimeDir = DEFAULT_RUNTIME_DIR;
-  try {
-    runtimeDir = (await loadConfig(configPath)).runtimeDir;
-  } catch {
-    /* no configuration file: the default runtime directory */
+  const rd = await runtimeDirOf(configPath, DEFAULT_RUNTIME_DIR);
+  if (!rd.ok) {
+    io.err(`error: ${rd.message}`);
+    close();
+    return 1;
   }
+  const runtimeDir = rd.dir;
   const socketPath = join(runtimeDir, "control.sock");
   const writeSocketPath = join(runtimeDir, "qn-control.sock");
   // Only `status` and a plain `calibrations` list read; the rest changes the board or the store.

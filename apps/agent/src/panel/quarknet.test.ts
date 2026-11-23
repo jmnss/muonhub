@@ -292,6 +292,23 @@ describe("QuarkNet panel: console (maintenance mode only)", () => {
   });
 });
 
+describe("QuarkNet panel: status page", () => {
+  it("says it could not read the calibrations instead of 'none stored'", async () => {
+    const r0 = await startedRig({ io: true });
+    const stub = {
+      status: () => Promise.resolve(r0.agent.status()),
+      calibrations: () => Promise.reject(new Error("database is locked")),
+      hvView: () => Promise.resolve(null),
+    } as unknown as QnPanelOps;
+    const c = await setup({ ops: stub, rig: r0 });
+    const page = await c.get("/quarknet");
+    expect(page.status).toBe(200);
+    expect(page.text).toContain("Could not read the calibrations: database is locked");
+    expect(page.text).not.toContain("none stored");
+    await r0.stop();
+  });
+});
+
 describe("QuarkNet panel: scalers", () => {
   it("measures one RB...DS point and shows hex and decimal, rate and sigma, accidentals", async () => {
     const c = await setup();

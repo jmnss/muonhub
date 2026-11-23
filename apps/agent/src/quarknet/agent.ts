@@ -45,7 +45,7 @@ import { deviceLabel, type AgentStatus } from "../status.js";
 import { classifyDisk, type DiskLevel, type DiskProbe } from "../disk.js";
 import { RAW_FLAG_MANUAL, RAW_FLAG_OUTGOING, RAW_FLAG_WRITE_FAILED } from "../store/types.js";
 import type { LocalStore, RawLineRow } from "../store/types.js";
-import { TriggerAssembler, type AssembledTrigger } from "./assembler.js";
+import { spanTicksForGate, TriggerAssembler, type AssembledTrigger } from "./assembler.js";
 import { CpldClock, NOMINAL_CPLD_HZ } from "./clock.js";
 import {
   classifyCommand,
@@ -1361,6 +1361,7 @@ export class QuarkNetAgent {
       this.store.insertSession(session);
       inserted = session;
       const builder = new QnMinuteBuilder({ deviceId: this.d.deviceId, sessionId: session.id });
+      this.assembler.setMaxSpanTicks(spanTicksForGate(config.gateTicks));
       this.session = {
         id: session.id,
         purpose: session.purpose,
