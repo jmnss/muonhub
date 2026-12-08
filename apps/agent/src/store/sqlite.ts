@@ -43,11 +43,14 @@ interface NodeDb {
   close(): void;
 }
 
-export async function openNodeSqlite(path: string): Promise<SqlDriver> {
+export async function openNodeSqlite(
+  path: string,
+  options: { readOnly?: boolean } = {},
+): Promise<SqlDriver> {
   const mod = (await import("node:sqlite")) as unknown as {
-    DatabaseSync: new (path: string) => NodeDb;
+    DatabaseSync: new (path: string, options: { readOnly?: boolean }) => NodeDb;
   };
-  const db = new mod.DatabaseSync(path);
+  const db = new mod.DatabaseSync(path, options);
   const cache = new Map<string, NodeStmt>();
   const stmt = (sql: string): NodeStmt => {
     let s = cache.get(sql);

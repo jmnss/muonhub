@@ -15,7 +15,7 @@ import {
   type Binding,
 } from "./config.js";
 import { Daemon } from "./daemon.js";
-import { createStatfsProbe } from "./disk.js";
+import { createStatfsProbe, wslHostDrive } from "./disk.js";
 import { createLogger } from "./log.js";
 import { adoptListenFd } from "./panel/activation.js";
 import { loadOrCreatePanelToken } from "./panel/token.js";
@@ -33,6 +33,8 @@ import {
 } from "./store/sqlite.js";
 import { QuarkNetAgent } from "./quarknet/agent.js";
 import { QUARKNET_6000 } from "./quarknet/device-type.js";
+import { groupSync } from "./quarknet/durability.js";
+import { lockState } from "./quarknet/lock.js";
 import { QuarkNetPanel } from "./panel/quarknet.js";
 import { QuarkNetOps } from "./quarknet/ops.js";
 import { QuarkNetStore } from "./quarknet/store.js";
@@ -170,12 +172,19 @@ export async function createQuarkNetAgent(
   config: AgentConfig,
   reporter: Reporter,
 ): Promise<{ agent: QuarkNetAgent; close: () => void }> {
+  const unlock = await lockState(config.stateDir);
+  const hostDrive = wslHostDrive();
   const dbPath = stateFile(config, "agent.db");
   const driver =
     config.storage.driver === "better-sqlite3"
       ? openBetterSqlite(dbPath)
       : await openNodeSqlite(dbPath);
   const localStore = createSqliteStore(driver);
+  const stopSync = groupSync(driver, (error) =>
+    reporter.report("error", "quarknet-checkpoint-failed", "could not sync the local store", {
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  );
   const store = new QuarkNetStore(driver);
   const binding = loadBinding(config);
   const factory: SourceFactory =
@@ -209,10 +218,17 @@ export async function createQuarkNetAgent(
     config: config.quarknet ?? QuarkNetConfigSchema.parse({}),
     silenceWindowMs: config.silenceWindowSec * 1000,
     synthetic: config.source.kind === "virtual",
-    diskProbe: createStatfsProbe(config.stateDir),
+    diskProbe: createStatfsProbe(config.stateDir, hostDrive === null ? [] : [hostDrive]),
     disk: config.disk,
   });
-  return { agent, close: () => localStore.close() };
+  return {
+    agent,
+    close: () => {
+      stopSync();
+      localStore.close();
+      unlock();
+    },
+  };
 }
 
 async function buildQuarkNetDaemon(config: AgentConfig, reporter: Reporter): Promise<Daemon> {
