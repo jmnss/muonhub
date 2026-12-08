@@ -20,6 +20,7 @@ import {
 import { createLogger } from "../../log.js";
 import { Reporter } from "../../reporter.js";
 import { createQuarkNetAgent, stateFile } from "../../runtime.js";
+import type { QuarkNetAgent } from "../agent.js";
 import { QuarkNetOps } from "../ops.js";
 
 export interface StandaloneOptions {
@@ -34,6 +35,7 @@ export interface StandaloneOptions {
 
 export interface Standalone {
   ops: QuarkNetOps;
+  agent: QuarkNetAgent;
   config: AgentConfig;
   close(): Promise<void>;
 }
@@ -81,6 +83,12 @@ export async function resolveStandaloneConfig(o: StandaloneOptions): Promise<Age
 
 export async function openStandalone(o: StandaloneOptions): Promise<Standalone> {
   const config = await resolveStandaloneConfig(o);
+  if (config.source.kind === "serial" && !existsSync(config.source.path)) {
+    throw new Error(
+      `the board is not connected: ${config.source.path} does not exist. Check the USB cable ` +
+        "(on WSL, attach it from Windows: usbipd attach --wsl --busid <id>).",
+    );
+  }
   try {
     mkdirSync(config.stateDir, { recursive: true, mode: 0o700 });
   } catch (e) {
@@ -118,6 +126,7 @@ export async function openStandalone(o: StandaloneOptions): Promise<Standalone> 
   }
   return {
     ops: new QuarkNetOps(agent),
+    agent,
     config,
     close: async () => {
       await agent.stop();

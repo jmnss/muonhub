@@ -46,7 +46,7 @@ const EventWordsSchema = z.object({
   ppsOutOfTolerance: z.boolean(),
   ppsDelayMs: z.number(),
 });
-const ChannelEdgeSchema = z.object({
+export const ChannelEdgeSchema = z.object({
   channel: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]),
   reNs: z.number().optional(),
   feNs: z.number().optional(),

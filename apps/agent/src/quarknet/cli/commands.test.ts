@@ -218,6 +218,22 @@ describe("standalone mode", () => {
   });
 });
 
+describe("standalone without the board", () => {
+  it("says at once that the device is missing, and leaves the state directory unlocked", async () => {
+    const d = mkdtempSync(join(tmpdir(), "mhs-"));
+    const open = () =>
+      openStandalone({
+        configPath: join(d, "none.json"),
+        port: join(d, "no-such-device"),
+        stateDir: d,
+        log: () => undefined,
+      });
+    await expect(open()).rejects.toThrow(/not connected.*no-such-device/);
+    await expect(open()).rejects.toThrow(/not connected/);
+    rmSync(d, { recursive: true, force: true });
+  });
+});
+
 describe("runThreshold", () => {
   it("sends only the request fields (the daemon's body schema is strict)", async () => {
     let sent: unknown;

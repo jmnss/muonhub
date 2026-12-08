@@ -3,7 +3,9 @@
  * plain English and ASCII tables (the "±" sign is the only non-ASCII character, as in the plots).
  */
 import type { v2 } from "@muonhub/shared";
-import type { QnStatus } from "../agent.js";
+import type { QnScalerReading, QnStatus } from "../agent.js";
+import type { SessionSummary } from "../archive.js";
+import type { QnMinute } from "../store.js";
 import { parseVoltageInput, HV_RANGE_V } from "../calibration/input.js";
 import type { OperatingPoint, PlateauPoint } from "../calibration/plateau.js";
 import type { ThresholdSuggestion } from "../calibration/threshold.js";
@@ -239,4 +241,68 @@ export function renderCalibrations(list: readonly v2.Calibration[]): string {
     return [String(c.version), iso(c.validFrom), thresholds || "-", hv || "-", origins || "-"];
   });
   return table(["version", "valid from", "thresholds", "HV", "origin"], rows, [1, 2, 3, 4]);
+}
+
+// ── recording ─────────────────────────────────────────────────────────────────────────────────
+
+/** One line per recorded minute: coincidences ± sqrt(N), the latest singles rates, environment. */
+export function renderMinute(
+  m: QnMinute,
+  scalers: QnScalerReading | null,
+  channels: readonly number[],
+): string {
+  const parts = [
+    `${new Date(m.ts).toISOString().slice(0, 16)}Z`,
+    `coincidences ${String(m.coincidences)} ± ${Math.sqrt(m.coincidences).toFixed(1)}`,
+  ];
+  const rates = scalers?.ratesPerMin ?? null;
+  if (rates !== null) {
+    parts.push(
+      "singles/min " +
+        [...channels]
+          .sort((a, b) => a - b)
+          .map((c) => `Ch${String(c)} ${(rates[c] ?? 0).toFixed(0)}`)
+          .join(" "),
+    );
+  }
+  if (m.pressureMbar !== undefined) parts.push(`${m.pressureMbar.toFixed(0)} mbar`);
+  if (m.temperatureC !== undefined) parts.push(`${m.temperatureC.toFixed(1)} C`);
+  return parts.join("  ");
+}
+
+const meanRate = (minutes: number, n: number): string =>
+  minutes === 0 ? "-" : pm(n / minutes, Math.sqrt(n) / minutes, 2);
+
+export function renderRecordSummary(minutes: number, coincidences: number): string {
+  return (
+    `Recorded ${String(minutes)} complete minutes, ${String(coincidences)} coincidences` +
+    (minutes === 0 ? "." : `: ${meanRate(minutes, coincidences)} per minute (statistical).`) +
+    "\nSee it with `sessions`; write it to files with `export`."
+  );
+}
+
+export function renderSessions(list: readonly SessionSummary[], now: number): string {
+  return table(
+    [
+      "session",
+      "purpose",
+      "start (UTC)",
+      "hours",
+      "minutes",
+      "coincidences",
+      "per minute",
+      "ended",
+    ],
+    list.map((s) => [
+      s.id.slice(0, 8),
+      s.purpose,
+      iso(s.startedAt),
+      (((s.endedAt ?? now) - s.startedAt) / 3_600_000).toFixed(2),
+      String(s.minutes),
+      String(s.coincidences),
+      meanRate(s.minutes, s.coincidences),
+      s.endedAt === null ? "still open" : (s.endReason ?? ""),
+    ]),
+    [0, 1, 2, 7],
+  );
 }

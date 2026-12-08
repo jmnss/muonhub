@@ -8,8 +8,12 @@ export const QUARKNET_USAGE = [
   "  calibrate threshold --channel N --from MV --to MV --step MV [--seconds S]",
   "  calibrate hv --channel N --reference M [--seconds 120]",
   "  calibrations [--apply VERSION]",
+  "  record [--minutes N]                 take data until Ctrl-C (or for N minutes)",
+  "  sessions [--all]                     what has been recorded",
+  "  export [--session ID]... [--since UTC] [--until UTC] [--out DIR] [--triggers] [--raw]",
   "With a running daemon the commands go through its control socket. Without one, --port opens the",
-  "serial device in this process (the daemon must be stopped: it holds the port).",
+  "serial device in this process (the daemon must be stopped: it holds the port). A configuration",
+  "file given with --config, or ~/.config/muonhub/agent.json, replaces --port.",
 ].join("\n");
 
 export type QuarkNetCommand =
@@ -25,7 +29,18 @@ export type QuarkNetCommand =
       seconds: number;
     }
   | { cmd: "hv"; channel: number; reference: number; seconds: number }
-  | { cmd: "calibrations"; apply?: number };
+  | { cmd: "calibrations"; apply?: number }
+  | { cmd: "record"; minutes?: number }
+  | { cmd: "sessions"; all: boolean }
+  | {
+      cmd: "export";
+      ids: string[];
+      out?: string;
+      since?: number;
+      until?: number;
+      triggers: boolean;
+      raw: boolean;
+    };
 
 export interface QuarkNetArgs {
   command: QuarkNetCommand;
@@ -46,7 +61,21 @@ const VALUE_FLAGS = new Set([
   "--to",
   "--step",
   "--apply",
+  "--minutes",
+  "--session",
+  "--since",
+  "--until",
+  "--out",
 ]);
+const SWITCHES = new Set(["--all", "--triggers", "--raw"]);
+
+/** An ISO date or date-time; without a time zone it is UTC, like every time the agent shows. */
+function parseUtc(text: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}/.test(text)) return null;
+  const zoned = /T/.test(text) && !/(Z|[+-]\d{2}:?\d{2})$/i.test(text) ? `${text}Z` : text;
+  const ms = Date.parse(zoned);
+  return Number.isNaN(ms) ? null : ms;
+}
 
 export function parseQuarkNetArgs(
   args: readonly string[],
@@ -57,6 +86,10 @@ export function parseQuarkNetArgs(
     const a = args[i] as string;
     if (!a.startsWith("--")) {
       positional.push(a);
+      continue;
+    }
+    if (SWITCHES.has(a)) {
+      flags.set(a, []);
       continue;
     }
     if (!VALUE_FLAGS.has(a)) return { ok: false, message: `unknown option ${a}` };
@@ -116,6 +149,35 @@ export function parseQuarkNetArgs(
         return fail("--apply needs a version number");
       }
       return done({ cmd: "calibrations", ...(a === undefined ? {} : { apply: a }) });
+    }
+    case "record": {
+      const m = num("--minutes");
+      if (m === "bad" || (m !== undefined && m <= 0)) {
+        return fail("--minutes must be a number above 0");
+      }
+      return done({ cmd: "record", ...(m === undefined ? {} : { minutes: m }) });
+    }
+    case "sessions":
+      return done({ cmd: "sessions", all: flags.has("--all") });
+    case "export": {
+      const range: { since?: number; until?: number } = {};
+      for (const key of ["since", "until"] as const) {
+        const text = one(`--${key}`);
+        if (text === undefined) continue;
+        const ms = parseUtc(text);
+        if (ms === null)
+          return fail(`--${key} must be a UTC date such as 2026-12-08 or 2026-12-08T14:30`);
+        range[key] = ms;
+      }
+      const out = one("--out");
+      return done({
+        cmd: "export",
+        ids: flags.get("--session") ?? [],
+        triggers: flags.has("--triggers"),
+        raw: flags.has("--raw"),
+        ...range,
+        ...(out === undefined ? {} : { out }),
+      });
     }
     case "calibrate": {
       if (sub2 === "threshold") {

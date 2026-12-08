@@ -60,3 +60,34 @@ describe("parseQuarkNetArgs", () => {
     }
   });
 });
+
+describe("record, sessions and export", () => {
+  it("parses record with an optional duration", () => {
+    expect(ok(["record"]).command).toEqual({ cmd: "record" });
+    expect(ok(["record", "--minutes", "90"]).command).toEqual({ cmd: "record", minutes: 90 });
+    expect(parseQuarkNetArgs(["record", "--minutes", "0"]).ok).toBe(false);
+    expect(parseQuarkNetArgs(["record", "--minutes", "x"]).ok).toBe(false);
+  });
+
+  it("parses sessions and export; switches take no value", () => {
+    expect(ok(["sessions"]).command).toEqual({ cmd: "sessions", all: false });
+    expect(ok(["sessions", "--all"]).command).toEqual({ cmd: "sessions", all: true });
+    expect(ok(["export"]).command).toEqual({ cmd: "export", ids: [], triggers: false, raw: false });
+    expect(
+      ok(["export", "--raw", "--session", "ab", "--session", "cd", "--out", "d", "--triggers"])
+        .command,
+    ).toEqual({ cmd: "export", ids: ["ab", "cd"], out: "d", triggers: true, raw: true });
+  });
+
+  it("reads --since and --until as UTC and rejects what is not a date", () => {
+    expect(ok(["export", "--since", "2026-12-08", "--until", "2026-12-09T06:00"]).command).toEqual({
+      cmd: "export",
+      ids: [],
+      triggers: false,
+      raw: false,
+      since: Date.UTC(2026, 11, 8),
+      until: Date.UTC(2026, 11, 9, 6),
+    });
+    expect(parseQuarkNetArgs(["export", "--since", "yesterday"]).ok).toBe(false);
+  });
+});

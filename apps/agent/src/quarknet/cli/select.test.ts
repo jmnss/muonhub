@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chooseMode } from "./select.js";
+import { chooseMode, quarkNetConfigPath } from "./select.js";
 
 describe("chooseMode", () => {
   it("uses the daemon whenever its control socket answers (even with --port)", () => {
@@ -54,5 +54,44 @@ describe("chooseMode", () => {
       port: "/dev/ttyUSB0",
     });
     expect(r.mode).toBe("error");
+  });
+});
+
+describe("a configuration file that names the source", () => {
+  it("replaces --port when no daemon answers, and never overrides a denied socket", () => {
+    expect(chooseMode({ probe: "absent", configuredSource: true })).toEqual({ mode: "standalone" });
+    expect(chooseMode({ probe: "denied", configuredSource: true }).mode).toBe("error");
+  });
+});
+
+describe("quarkNetConfigPath", () => {
+  const home = "/home/u";
+  const user = "/home/u/.config/muonhub/agent.json";
+  const has =
+    (...f: string[]) =>
+    (p: string) =>
+      f.includes(p);
+  it("explicit, then the environment, then the system file, then the user's file", () => {
+    const sys = "/etc/muonhub/agent.json";
+    expect(
+      quarkNetConfigPath("x.json", { env: { MUONHUB_AGENT_CONFIG: "e" }, home, exists: has(user) }),
+    ).toBe("x.json");
+    expect(
+      quarkNetConfigPath(undefined, {
+        env: { MUONHUB_AGENT_CONFIG: "e" },
+        home,
+        exists: has(user),
+      }),
+    ).toBe("e");
+    expect(quarkNetConfigPath(undefined, { env: {}, home, exists: has(sys, user) })).toBe(sys);
+    expect(quarkNetConfigPath(undefined, { env: {}, home, exists: has(user) })).toBe(user);
+    expect(quarkNetConfigPath(undefined, { env: {}, home, exists: has() })).toBe(sys);
+    expect(
+      quarkNetConfigPath(undefined, {
+        env: { XDG_CONFIG_HOME: "/c" },
+        home,
+        exists: has("/c/muonhub/agent.json"),
+      }),
+    ).toBe("/c/muonhub/agent.json");
   });
 });

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# QuarkNet from the console: calibration, recording and export (spec 0093).
+#   scripts/quarknet                 shows the commands
+#   scripts/quarknet record          takes data until Ctrl-C
+# Guide: docs/user-manual/RECORDING-WITH-A-QUARKNET-DETECTOR.md
+# It uses Node 24 (through nvm when the shell has another version) and builds the agent if needed.
+set -euo pipefail
+root="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+cli="$root/apps/agent/dist/cli.js"
+
+node_major() { node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0; }
+if [ "$(node_major)" -lt 24 ] && [ -s "${NVM_DIR:-$HOME/.nvm}/nvm.sh" ]; then
+  # shellcheck disable=SC1091
+  . "${NVM_DIR:-$HOME/.nvm}/nvm.sh" --no-use
+  nvm use 24 >/dev/null 2>&1 || true
+fi
+if [ "$(node_major)" -lt 24 ]; then
+  echo "Node 24 is needed: run 'nvm install 24' (see .nvmrc)." >&2
+  exit 1
+fi
+if [ ! -f "$cli" ]; then
+  echo "Building the agent (first run only)..." >&2
+  (cd "$root" && corepack enable && pnpm install && pnpm exec turbo run build --filter=@muonhub/agent...) >&2
+fi
+# exec: Ctrl-C and a closed terminal reach the agent itself, which ends the session cleanly.
+exec node "$cli" quarknet "$@"
