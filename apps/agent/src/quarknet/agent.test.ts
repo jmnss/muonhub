@@ -806,6 +806,25 @@ describe("silent failures: minutes never close on host time alone (finding 2)", 
   }, 120_000);
 });
 
+describe("stopping while the board is silent", () => {
+  it("stores no minute for the silence, and sends nothing after the end queries time out", async () => {
+    const r = await makeRig();
+    await r.agent.start();
+    await r.until(running(r));
+    await r.run(130_000, 500);
+    const muteStart = r.now();
+    r.mute.on = true;
+    await r.run(200_000, 1000);
+    await r.stop();
+    const stored = r.qn.minutes("qn-test", 0, MAXTS);
+    expect(stored.length).toBeGreaterThanOrEqual(1);
+    for (const m of stored) expect(m.ts + MIN).toBeLessThanOrEqual(muteStart);
+    const sent = r.writes.length;
+    await r.run(20_000, 100);
+    expect(r.writes.length).toBe(sent);
+  }, 120_000);
+});
+
 describe("silent failures: resets and counter discontinuities (finding 3)", () => {
   it("minutes while the board was off are not emitted when it comes back reset", async () => {
     const r = await makeRig();

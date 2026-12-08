@@ -218,7 +218,7 @@ interface ActiveSession {
   /** `RB` was sent since the last scaler row: the next row covers RB -> its display. */
   resetByRb: boolean;
   stSentAt: number;
-  /** False until the CE command was acknowledged: minute coverage starts then, not before. */
+  /** False until CE was acknowledged (minute coverage starts then), and always in a calibration. */
   counting: boolean;
   /** Host time coverage started (valid when `counting`). */
   countingSince: number;
@@ -1388,9 +1388,10 @@ export class QuarkNetAgent {
       await this.step(epoch, "CE");
 
       // Coverage starts when the board acknowledged CE (not when the sequence began): the first
-      // partial minute is discarded from here.
+      // partial minute is discarded from here. A calibration session has no minutes: the board
+      // sends no events after the `RB` of each point, and that silence is not zero (ADR-006).
       const active = this.session as ActiveSession | null;
-      if (active !== null && active.id === session.id) {
+      if (active !== null && active.id === session.id && session.purpose === "science") {
         active.counting = true;
         active.countingSince = this.now();
         builder.advance(this.tl(active.countingSince));
@@ -1587,7 +1588,9 @@ export class QuarkNetAgent {
     if (s.counting) {
       if (lostAfter !== undefined && lostAfter > 0 && at > lostAfter)
         s.builder.gap(this.tl(lostAfter), this.tl(at));
-      this.storeMinutes(s.builder.close(this.tl(at)), s);
+      // Never past the last line the board sent: what a silent board did not say is not zero.
+      const heardUntil = Math.min(at, Math.max(this.lastHostTs, s.countingSince));
+      this.storeMinutes(s.builder.close(this.tl(heardUntil)), s);
     }
     this.noteLate();
     this.discardedBase += s.builder.discarded;
@@ -1603,8 +1606,10 @@ export class QuarkNetAgent {
 
   private async endQueries(maxMs: number): Promise<void> {
     if (maxMs <= 0) return;
+    let expired = false;
     const run = (async (): Promise<void> => {
       for (const q of this.queries) {
+        if (expired) return;
         try {
           await this.controller.send(q, "agent");
         } catch {
@@ -1619,6 +1624,7 @@ export class QuarkNetAgent {
     const outcome = await Promise.race([run.then(() => "done" as const), limit]);
     if (timer !== null) clearTimeout(timer);
     if (outcome === "timeout") {
+      expired = true;
       this.controller.abortAll("end queries timed out");
       this.reporter.report(
         "warn",
