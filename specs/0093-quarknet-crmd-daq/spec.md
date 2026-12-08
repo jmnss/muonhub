@@ -175,6 +175,12 @@ reuses the FR1 write path.
   amplitude field *(Adjutant's call, to be confirmed by the physicist review)*.
 - **Export:** a session's raw event stream as a plain text file in the format the DAQ produced,
   byte for byte from the raw layer, so it can be uploaded to QuarkNet's e-Lab for its analyses.
+- **Console acquisition** *(added 2026-12-08 at the contributor's request, as the priority for the
+  geomagnetic cutoff rigidity project)*: `quarknet record` takes data from a terminal without a
+  daemon; `quarknet sessions` and `quarknet export` read the store (read-only) and write CSV. One
+  process at a time per state directory.
+- **No minutes from a calibration session** *(added 2026-12-08)*: the board sends no events after
+  the `RB` of a calibration point, so the minutes it yielded were false zeros (ADR-006).
 
 ### FR4 — Calibration assistant (agent's local panel, plus a CLI equivalent)
 

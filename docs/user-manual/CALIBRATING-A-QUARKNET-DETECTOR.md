@@ -159,9 +159,14 @@ gave flat coincidences and no kink.
    node apps/agent/dist/cli.js quarknet calibrations --apply 1
    ```
 
-   The HV values are only **reminders**: the tool cannot set them for you.
+   The HV values are only **reminders**: the tool cannot set them for you. A calibration that holds
+   only an HV value has nothing to apply: set the potentiometer and you are done.
 3. To keep the settings in the board's own memory (`SA 1`), use the **Save to board** button in the
    panel. It is a separate, confirmed action. No calibration step sends it by itself.
+
+Then take data: [`RECORDING-WITH-A-QUARKNET-DETECTOR.md`](RECORDING-WITH-A-QUARKNET-DETECTOR.md).
+It also explains the shorter form `scripts/quarknet <command>`, which replaces
+`node apps/agent/dist/cli.js quarknet <command>` everywhere on this page.
 
 ## 5. How to read the output
 

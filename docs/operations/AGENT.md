@@ -78,6 +78,9 @@ timeout, a `Syntax Err?` or a read-back that disagrees stops the sequence: count
 the status shows `quarknet.lastError`, the event log gets an error row, and the agent retries with
 backoff. Every reconnect, board reset or configuration change is a new session. Cloud sync is not
 wired for this device type yet; everything is stored in `agent.db` (`qn_*` tables and the raw layer).
+The QuarkNet store syncs to disk every 10 s instead of at every line (`synchronous = NORMAL` in WAL
+mode): a killed process loses nothing that was stored, a power cut loses about 10 s. A calibration
+session yields no per-minute records. Under WSL the free-space guard also watches `/mnt/c`.
 
 ### QuarkNet command line: console, scalers, calibration
 
@@ -97,15 +100,18 @@ The daemon keeps sole ownership of the serial port (ADR-007), so there are two w
   normal start sequence (`CD`, queries, `TL`/`WC`/gate/`ST`, `CE`) before your command, and ends the
   session when the command ends.
 
-The CLI uses A when the socket answers, else B when `--port` is given, else it explains what to do.
+The CLI uses A when the socket answers, else B when `--port` is given or a configuration other than
+`/etc/muonhub/agent.json` names the source, else it explains what to do. `scripts/quarknet <command>`
+is the same with the right Node version. One process at a time uses a state directory
+(`agent.lock`); the lock disappears with its process.
 A socket that exists but refuses you (including a runtime directory you cannot search) is an error, never a reason to open the port.
 
 Configuration in mode B: the agent configuration file when it exists (`--config`, else
-`MUONHUB_AGENT_CONFIG`, else `/etc/muonhub/agent.json`), with `--port` replacing its `source`. The
+`MUONHUB_AGENT_CONFIG`, else `/etc/muonhub/agent.json`, else `~/.config/muonhub/agent.json`), with `--port` replacing its `source`. The
 state (SQLite `agent.db`) is in its `stateDir`; if that is not writable for you, pass
 `--state-dir <dir>` (or run as the service user). With no configuration file at all, `--port` alone
 is enough and the state goes to `${XDG_STATE_HOME:-~/.local/state}/muonhub`. A minimal file for the
-LEOPARD board on a workstation (save as `~/muonhub-qn.json`, use `--config ~/muonhub-qn.json`):
+LEOPARD board on a workstation (save as `~/.config/muonhub/agent.json`):
 
 ```json
 {
@@ -127,6 +133,9 @@ LEOPARD board on a workstation (save as `~/muonhub-qn.json`, use `--config ~/muo
 | `quarknet scalers [--seconds 60]` | one `RB` ... `DS` measurement: hex and decimal counts, rate per minute ± sigma, expected accidentals, the interval by the board's CPLD S5 clock (used for the rates) and the host-time cross-check |
 | `quarknet calibrate threshold --channel N --from MV --to MV --step MV [--seconds 10]` | threshold scan, each point live, table and text plot at the end. Ctrl-C aborts and restores the configuration |
 | `quarknet calibrate hv --channel N --reference M [--seconds 120]` | guided plateau: you type the voltage read at the power distribution box (`0.85`, `0,85`, `850 mV`); `u` undoes the last point, `d` finishes; accept the suggestion, override with your voltage, or discard. With no plateau (at least 0.2 V flat, slope below 5 % per 0.1 V), or a still-rising curve, there is no suggestion. Saves a versioned calibration |
+| `quarknet record [--minutes N]` | continuous acquisition in this terminal (mode B; with a daemon running, the daemon already records): one line per complete minute, `NOT RECORDING` while the board is away, a clean end on Ctrl-C, SIGTERM or SIGHUP |
+| `quarknet sessions [--all]` | stored sessions with minutes, coincidences and mean rate. Reads the database only (read-only), also during a recording |
+| `quarknet export [--session ID]... [--since UTC] [--until UTC] [--out DIR] [--triggers] [--raw]` | `minutes.csv`, `scalers.csv`, `sessions.json`, and on request `triggers.csv` and the raw board text. Refuses a non-empty directory ([guide](../user-manual/RECORDING-WITH-A-QUARKNET-DETECTOR.md)) |
 | `quarknet calibrations [--apply VERSION]` | list stored calibrations, or apply one's thresholds (starts a new session; HV values are reminders: set them by hand) |
 
 Every command the CLI causes is printed as `> CMD`, and is stored in the raw layer (console lines

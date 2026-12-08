@@ -118,6 +118,8 @@ storage quota). |
 - [Calibrating a QuarkNet detector](CALIBRATING-A-QUARKNET-DETECTOR.md) — thresholds, high-voltage
   plateau and threshold scan for the QuarkNet CRMD 6000 series, with the agent's command line and
   local panel.
+- [Recording with a QuarkNet detector](RECORDING-WITH-A-QUARKNET-DETECTOR.md) — continuous data
+  taking from a terminal, stored on your computer, and export to CSV.
 
 ---
 
