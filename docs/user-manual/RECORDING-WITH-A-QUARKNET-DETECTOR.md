@@ -91,7 +91,12 @@ Short sessions from trying things out are science sessions too: choose yours wit
 | `raw-<session>.txt` (`--raw`) | line of the board | exactly what the board sent, for QuarkNet's e-Lab |
 
 `minutes.csv` (events received) and `scalers.csv` (counted in hardware) measure the same thing in two
-ways. **Compare their rates**: if the events are clearly fewer, data was lost on the way.
+ways. The column `daq_check` compares them: `ok` (they agree, so a low rate is what the detector
+saw), `lost` (they disagree: an acquisition fault, leave it out) or `unknown` (not comparable).
+
+**A minute is never rejected for having few counts.** It is left out of `minutes.csv` only when the
+coincidences stopped for longer than a real decrease could explain: 30 times the mean time between
+them, and at least 5 s. The events themselves are always kept.
 
 ## 5. Before you use the rates for physics
 
@@ -99,7 +104,8 @@ ways. **Compare their rates**: if the events are clearly fewer, data was lost on
   plateau, a small voltage drift changes the rate and looks like a physical effect.
 - **Pressure.** The rate falls when the pressure rises. At LEOPARD the board's barometer reads about
   985 mbar where 750 to 770 hPa is expected. Do not use it for a correction: record the pressure
-  with another instrument.
+  with another instrument. (The lab's Raspberry Shake, RE626, has no pressure sensor: one geophone
+  and three accelerometers.)
 - **Clock.** Without a GPS fix the minutes use the computer's clock. Under WSL that clock can be off
   by up to about a second at a time, though right on average. Use a normal Linux computer for runs
   where single minutes matter.

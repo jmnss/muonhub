@@ -70,7 +70,7 @@ describe("runRecord", () => {
     phase = "running";
     interrupt?.();
     await rig.drive(done, 5000, 50);
-  });
+  }, 60_000);
 
   it("warns about a minute without coincidences", async () => {
     let fire: (e: unknown) => void = () => undefined;

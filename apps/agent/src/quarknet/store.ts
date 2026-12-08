@@ -86,6 +86,11 @@ export const ScalerIntervalSchema = z.object({
    * false means the board reported running totals.
    */
   resetBefore: z.boolean(),
+  /**
+   * Events received on the serial line in the interval, to compare with the hardware counter `s[4]`.
+   * Absent when the interval is a running total, or was stored before this was counted.
+   */
+  received: Ms.optional(),
 });
 export type ScalerInterval = z.infer<typeof ScalerIntervalSchema>;
 
@@ -128,6 +133,7 @@ CREATE TABLE IF NOT EXISTS qn_scalers (
   s0 INTEGER NOT NULL, s1 INTEGER NOT NULL, s2 INTEGER NOT NULL, s3 INTEGER NOT NULL,
   s4 INTEGER NOT NULL,
   source TEXT NOT NULL CHECK (source IN ('ST','DS')), reset_before INTEGER NOT NULL,
+  received INTEGER,
   PRIMARY KEY (session_id, start_ms, source)
 );
 CREATE TABLE IF NOT EXISTS qn_minutes (
@@ -150,6 +156,10 @@ const json = (v: unknown): unknown => JSON.parse(str(v));
 export class QuarkNetStore {
   constructor(private readonly db: SqlDriver) {
     db.exec(SCHEMA);
+    // A database from before 2026-12-08 has no `received` column: added, its old rows stay unknown.
+    if (!db.all("PRAGMA table_info(qn_scalers)").some((c) => c["name"] === "received")) {
+      db.exec("ALTER TABLE qn_scalers ADD COLUMN received INTEGER");
+    }
   }
 
   insertSession(input: QnSession): void {
@@ -285,9 +295,9 @@ export class QuarkNetStore {
   insertScalerInterval(sessionId: string, input: ScalerInterval): void {
     const r = ScalerIntervalSchema.parse(input);
     this.db.run(
-      `INSERT INTO qn_scalers (session_id, start_ms, end_ms, s0, s1, s2, s3, s4, source, reset_before)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [sessionId, r.startMs, r.endMs, ...r.s, r.source, r.resetBefore ? 1 : 0],
+      `INSERT INTO qn_scalers (session_id, start_ms, end_ms, s0, s1, s2, s3, s4, source, reset_before,
+         received) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [sessionId, r.startMs, r.endMs, ...r.s, r.source, r.resetBefore ? 1 : 0, r.received ?? null],
     );
   }
 
@@ -301,6 +311,7 @@ export class QuarkNetStore {
           s: [r["s0"], r["s1"], r["s2"], r["s3"], r["s4"]].map(num),
           source: r["source"],
           resetBefore: num(r["reset_before"]) === 1,
+          ...(r["received"] === null ? {} : { received: num(r["received"]) }),
         }),
       );
   }

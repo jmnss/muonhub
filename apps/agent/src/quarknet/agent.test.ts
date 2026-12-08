@@ -806,6 +806,75 @@ describe("silent failures: minutes never close on host time alone (finding 2)", 
   }, 120_000);
 });
 
+describe("a DAQ fault is told from a real drop of the rate", () => {
+  const between = (r: Rig, from: number, to: number) =>
+    r.qn.minutes("qn-test", 0, MAXTS).filter((m) => m.ts + MIN > from && m.ts < to);
+
+  it("a 20 s stall: the minutes it touches are not recorded, the lost events are counted", async () => {
+    const r = await makeRig();
+    await r.agent.start();
+    await r.until(running(r));
+    await r.run(150_000, 200);
+    // 25 s into a minute, so the stall does not reach its edges.
+    await r.until(() => Math.floor((r.now() % MIN) / 1000) === 25, 70_000, 200);
+    const from = r.now();
+    r.mute.on = true;
+    await r.run(20_000, 200);
+    r.mute.on = false;
+    const to = r.now();
+    await r.run(180_000, 200);
+    expect(between(r, from, to)).toEqual([]);
+    expect(between(r, to + MIN, MAXTS).length).toBeGreaterThanOrEqual(1);
+    const log = r.local.recentEvents(500).map((e) => e.code);
+    expect(log).toContain("quarknet-daq-stall");
+    expect(log).toContain("quarknet-events-lost");
+    const id = r.agent.status().session?.id ?? "";
+    const checked = r.qn.scalerIntervals(id).filter((i) => i.resetBefore);
+    const lost = checked.filter((i) => Math.abs(i.s[4] - (i.received ?? NaN)) > 50);
+    expect(lost).toHaveLength(1);
+    for (const i of checked.filter((x) => x !== lost[0]))
+      expect(Math.abs(i.s[4] - (i.received ?? NaN))).toBeLessThanOrEqual(3);
+    await r.stop();
+  }, 120_000);
+
+  it("a real drop is recorded: every minute is kept and the hardware counter agrees", async () => {
+    const r = await makeRig();
+    await r.agent.start();
+    await r.until(running(r));
+    await r.run(190_000, 200);
+    const before = r.qn.minutes("qn-test", 0, MAXTS);
+    r.board.setHv(1, 0.6);
+    const dropAt = r.now();
+    await r.run(300_000, 200);
+    const after = r.qn.minutes("qn-test", dropAt, MAXTS);
+    const mean = (ms: typeof after) => ms.reduce((x, m) => x + m.coincidences, 0) / ms.length;
+    expect(after.length).toBeGreaterThanOrEqual(3);
+    expect(mean(after)).toBeLessThan(0.8 * mean(before));
+    expect(r.agent.status().gapMinutes).toBe(0);
+    const log = r.local.recentEvents(500).map((e) => e.code);
+    expect(log).not.toContain("quarknet-daq-stall");
+    expect(log).not.toContain("quarknet-events-lost");
+    await r.stop();
+  }, 120_000);
+
+  it("coincidences that stop while the board still reports: no zero minutes, and it is said", async () => {
+    const r = await makeRig();
+    await r.agent.start();
+    await r.until(running(r));
+    await r.run(150_000, 200);
+    const from = r.now();
+    r.filter.fn = (l) => !/^[0-9A-F]{8} /.test(l);
+    await r.run(200_000, 200);
+    expect(between(r, from, MAXTS)).toEqual([]);
+    expect(r.reporter.has("quarknet-no-coincidences")).toBe(true);
+    r.filter.fn = null;
+    await r.run(10_000, 200);
+    expect(r.reporter.has("quarknet-no-coincidences")).toBe(false);
+    await r.stop();
+    expect(between(r, from, MAXTS)).toEqual([]);
+  }, 120_000);
+});
+
 describe("stopping while the board is silent", () => {
   it("stores no minute for the silence, and sends nothing after the end queries time out", async () => {
     const r = await makeRig();

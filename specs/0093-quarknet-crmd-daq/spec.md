@@ -179,6 +179,9 @@ reuses the FR1 write path.
   geomagnetic cutoff rigidity project)*: `quarknet record` takes data from a terminal without a
   daemon; `quarknet sessions` and `quarknet export` read the store (read-only) and write CSV. One
   process at a time per state directory.
+- **DAQ fault or real decrease** *(added 2026-12-08, contributor)*: a minute is dropped only on
+  evidence of a fault, never for a low count: a pause above max(5 s, 30 mean intervals). Each scaler
+  interval also stores the events received, compared with the hardware counter S4 (`daq_check`).
 - **No minutes from a calibration session** *(added 2026-12-08)*: the board sends no events after
   the `RB` of a calibration point, so the minutes it yielded were false zeros (ADR-006).
 

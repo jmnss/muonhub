@@ -55,6 +55,7 @@ import {
   validateConsoleLine,
 } from "./commands.js";
 import { QuarkNetController, type CommandOrigin } from "./controller.js";
+import { checkScalers, StallDetector } from "./daq-check.js";
 import { QUARKNET_6000 } from "./device-type.js";
 import { eventGpsTimeMs } from "./gps-time.js";
 import { QnMinuteBuilder } from "./minutes.js";
@@ -226,6 +227,11 @@ interface ActiveSession {
   /** Last distinct counter words (word 1, word 10) with their host receive time. */
   lastTrigger: { v: number; host: number } | null;
   lastPps: { v: number; host: number } | null;
+  /** Triggers received since the board last reset its counters (compared with S4 at the display). */
+  received: number;
+  stall: StallDetector;
+  /** Counter word of the last stored trigger: tells a late delivery from missing events. */
+  lastStoredWord: number | null;
   /** Set when the session is being ended: no more derived rows. */
   closing: boolean;
 }
@@ -770,6 +776,7 @@ export class QuarkNetAgent {
     const ses = this.session;
     if (/^RB$/i.test(text.trim()) && ses !== null && !ses.closing) {
       ses.lastScalerAt = this.now();
+      ses.received = 0;
       ses.resetByRb = true;
     }
     // A command that cannot be recorded is not sent: the controller rejects it (see its onOutgoing).
@@ -997,7 +1004,10 @@ export class QuarkNetAgent {
     const starts = ((w.edges[0] as number) & 0x80) !== 0;
     for (const t of this.assembler.push(w, s.clock.tickNs))
       this.storeTrigger(s, t, this.openHost ?? host);
-    if (starts) this.openHost = host;
+    if (starts) {
+      this.openHost = host;
+      s.received += 1;
+    }
     this.storeOrphans(s, host);
   }
 
@@ -1073,7 +1083,10 @@ export class QuarkNetAgent {
       truncated: t.truncated,
       decoderVersion: DECODER_VERSION,
     });
-    if (s.counting) s.builder.addTrigger(gpsMs, gpsMs === null ? this.tl(hostTs) : hostTs);
+    if (s.counting) {
+      this.noteStall(s, gpsMs ?? this.tl(hostTs), first.trigger);
+      s.builder.addTrigger(gpsMs, gpsMs === null ? this.tl(hostTs) : hostTs);
+    }
     this.triggers += 1;
     if (gpsMs !== null) this.noteOffset(gpsMs, hostTs);
     if (gpsMs === null) {
@@ -1089,6 +1102,35 @@ export class QuarkNetAgent {
       this.timed += 1;
       this.untimedReason = null;
     }
+  }
+
+  /** A pause no real decrease could make (see daq-check.ts): the minutes it touches are not recorded. */
+  private noteStall(s: ActiveSession, at: number, word: number): void {
+    const mean = s.stall.meanMs;
+    const from = s.stall.observe(at);
+    const prevWord = s.lastStoredWord;
+    s.lastStoredWord = word;
+    if (this.reporter.has("quarknet-no-coincidences"))
+      this.reporter.clear("quarknet-no-coincidences");
+    if (from === null) return;
+    s.builder.gap(from, at);
+    const pauseMs = at - from;
+    const boardMs =
+      prevWord === null
+        ? null
+        : (((word - prevWord) >>> 0) / (s.clock.hz ?? NOMINAL_CPLD_HZ)) * 1000;
+    // The board's counter wraps every 171.8 s: longer pauses cannot be compared with it.
+    const late = boardMs !== null && pauseMs < 160_000 && boardMs < pauseMs - 2000;
+    this.reporter.report(
+      "warn",
+      "quarknet-daq-stall",
+      `no coincidence for ${(pauseMs / 1000).toFixed(1)} s (normally one every ${((mean ?? 0) / 1000).toFixed(2)} s): ` +
+        (late
+          ? "by the board's clock the events were on time and reached the computer late"
+          : "by the board's clock there were none either, or they were lost") +
+        "; the minutes it touches are not recorded",
+      { from, to: at },
+    );
   }
 
   private onMalformed(text: string, reason: string): void {
@@ -1142,8 +1184,10 @@ export class QuarkNetAgent {
         // The counters were reset at this display (`ST 3`): the next row starts here, and an ST
         // that was left waiting too long is a missed pair as well.
         const s = this.session;
-        if (st !== null && s !== null && !s.closing) s.lastScalerAt = st.at;
-        if (s !== null && !s.closing) s.lastScalerAt = host;
+        if (s !== null && !s.closing) {
+          s.lastScalerAt = host;
+          s.received = 0;
+        }
         this.emit({ kind: "unpaired-scalers", sessionId: s?.id ?? null, at: host });
         this.throttled("unpaired-scalers", () =>
           this.reporter.report(
@@ -1164,7 +1208,10 @@ export class QuarkNetAgent {
     this.pendingStatus = null;
     if (st === null) return;
     const s = this.session;
-    if (s !== null && !s.closing) s.lastScalerAt = st.at;
+    if (s !== null && !s.closing) {
+      s.lastScalerAt = st.at;
+      s.received = 0;
+    }
     this.emit({ kind: "unpaired-scalers", sessionId: s?.id ?? null, at: st.at });
     this.throttled("unpaired-status", () =>
       this.reporter.report(
@@ -1219,7 +1266,9 @@ export class QuarkNetAgent {
       s: s5,
       source: "ST",
       resetBefore,
+      ...(resetBefore && s.purpose === "science" ? { received: s.received } : {}),
     };
+    s.received = 0;
     s.lastScalerAt = host;
     if (interval.endMs <= interval.startMs) {
       this.reporter.report(
@@ -1230,6 +1279,15 @@ export class QuarkNetAgent {
       return;
     }
     this.store.insertScalerInterval(s.id, interval);
+    if (checkScalers(s5[4], interval.received ?? null) === "lost") {
+      this.reporter.report(
+        "warn",
+        "quarknet-events-lost",
+        `the board counted ${String(s5[4])} coincidences but ${String(interval.received)} events arrived: ` +
+          "a fault between the board and the computer, not a change of the rate",
+        { startMs: interval.startMs, endMs: interval.endMs },
+      );
+    }
     const minutes = (interval.endMs - interval.startMs) / 60_000;
     const reading: QnScalerReading = {
       sessionId: s.id,
@@ -1378,6 +1436,9 @@ export class QuarkNetAgent {
         minutesStored: 0,
         lastTrigger: null,
         lastPps: null,
+        received: 0,
+        stall: new StallDetector(),
+        lastStoredWord: null,
         closing: false,
       };
       this.openHost = null;
@@ -1589,8 +1650,11 @@ export class QuarkNetAgent {
       if (lostAfter !== undefined && lostAfter > 0 && at > lostAfter)
         s.builder.gap(this.tl(lostAfter), this.tl(at));
       // Never past the last line the board sent: what a silent board did not say is not zero.
-      const heardUntil = Math.min(at, Math.max(this.lastHostTs, s.countingSince));
-      this.storeMinutes(s.builder.close(this.tl(heardUntil)), s);
+      const heardUntil = this.tl(Math.min(at, Math.max(this.lastHostTs, s.countingSince)));
+      const confirmed = s.stall.confirmedUntil ?? heardUntil;
+      const stalled = heardUntil - confirmed > (s.stall.limitMs ?? Number.POSITIVE_INFINITY);
+      if (stalled) s.builder.gap(confirmed, heardUntil);
+      this.storeMinutes(s.builder.close(stalled ? heardUntil : Math.min(heardUntil, confirmed)), s);
     }
     this.noteLate();
     this.discardedBase += s.builder.discarded;
@@ -1645,8 +1709,23 @@ export class QuarkNetAgent {
       // Never past the last line the board sent: the periodic ST is its sign of life, so a silent
       // board does not turn into zero-count minutes (a later `gap` could not take them back).
       const upTo = Math.min(this.now() - MINUTE_LAG_MS, Math.max(this.lastHostTs, s.countingSince));
-      this.storeMinutes(s.builder.advance(this.tl(upTo)), s);
+      const confirmed = s.stall.confirmedUntil;
+      // Once the rate is known, a minute counts only when a coincidence after its end proves that
+      // the acquisition was still working (with a stall, `noteStall` then takes the minute out).
+      this.storeMinutes(
+        s.builder.advance(Math.min(this.tl(upTo), confirmed ?? Number.POSITIVE_INFINITY)),
+        s,
+      );
       this.noteLate();
+      const limit = s.stall.limitMs;
+      const quietMs = confirmed === null ? 0 : this.tl(this.now()) - confirmed;
+      if (limit !== null && quietMs > limit && !this.reporter.has("quarknet-no-coincidences")) {
+        this.reporter.raise(
+          "quarknet-no-coincidences",
+          `no coincidence for ${String(Math.round(quietMs / 1000))} s; no minute is recorded until they ` +
+            "come back (check the high voltage, the cables and the power of the board)",
+        );
+      }
     } catch (error) {
       this.throttled("minute-failed", () =>
         this.reporter.report(

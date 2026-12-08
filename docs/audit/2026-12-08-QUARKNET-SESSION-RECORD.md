@@ -11,6 +11,10 @@ Participants: the LEOPARD contributor (fork owner) and the Adjutant. Continues
    at every commit: see the throughput fact below. Loss in a power cut is about 10 s; none when the
    process dies. *Adjutant's call.*
 
+3. **Drop the minutes of a DAQ stall, but never a real decrease** *(contributor)*: by evidence of a
+   fault only, see spec 0093 FR3 and `apps/agent/src/quarknet/daq-check.ts`. This closes the
+   board-silence item of 2026-11-23.
+
 ## Facts established
 
 - **Event stream against hardware counter** on the real data of 2026-11-23: 543 and 594 triggers
@@ -34,8 +38,9 @@ Participants: the LEOPARD contributor (fork owner) and the Adjutant. Continues
 
 - **First run of `record` on the real board**, then 60 min, then 24 h with a replug and a restart.
 - **HV:** Ch1 again over 0.9 to 1.2 V with longer points, and Ch0 over the full range.
-- **Board-silence limit** (from 2026-11-23, still proposed): a stall below 90 s is still counted as
-  live time, so a minute can be stored short. Comparing `scalers.csv` with `minutes.csv` shows it.
-- **Independent pressure** for the barometric correction: the board's barometer is not usable.
+- **Pressure reference.** RE626 (the contributor's proposal) has only EHZ, ENE, ENN, ENZ: no
+  pressure **[verified]** (its public station metadata). Candidate: the CosmicWatch station at USFQ
+  (about 768 hPa); reading its v5 data needs the maintainer's authorisation. The board's barometer
+  can be trimmed (`BA bbbb`, then `SA`); not done.
 - Independent review of this session's changes (code, silent failures).
 - The branch exists only on the contributor's PC: `origin` is the maintainer's repository.

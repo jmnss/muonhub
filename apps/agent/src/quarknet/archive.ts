@@ -20,6 +20,7 @@ import { z } from "zod";
 import { v2 } from "@muonhub/shared";
 import { openNodeSqlite, type SqlDriver } from "../store/sqlite.js";
 import { RAW_FLAG_OUTGOING } from "../store/types.js";
+import { checkMinute, checkScalers } from "./daq-check.js";
 import {
   ChannelEdgeSchema,
   PlateauDataSchema,
@@ -200,6 +201,11 @@ function* triggerRows(db: SqlDriver, s: SessionSummary): Generator<string[]> {
   }
 }
 
+type ScalerRow = ReturnType<SqlDriver["all"]>[number];
+/** null when not counted: a running total, or a row from before the column existed. */
+const receivedOf = (r: ScalerRow): number | null =>
+  r["received"] === null || r["received"] === undefined ? null : Number(r["received"]);
+
 export interface ExportOptions {
   sessions: readonly SessionSummary[];
   /** Created when missing; refused when it already holds files (an export never overwrites). */
@@ -221,39 +227,56 @@ export function exportArchive(db: SqlDriver, o: ExportOptions): string[] {
     return join(o.outDir, name);
   };
 
+  const scalers = (id: string): ScalerRow[] =>
+    db.all("SELECT * FROM qn_scalers WHERE session_id = ? ORDER BY start_ms", [id]);
   writeCsv(
     file("minutes.csv"),
-    "minute_utc,session_id,coincidences,untimed,timing,pressure_mbar,temperature_c,orphans",
+    "minute_utc,session_id,coincidences,untimed,timing,pressure_mbar,temperature_c,orphans,daq_check",
     o.sessions.filter((s) => s.purpose === "science"),
-    (s) =>
-      db
+    (s) => {
+      const intervals = scalers(s.id).map((r) => ({
+        startMs: Number(r["start_ms"]),
+        endMs: Number(r["end_ms"]),
+        s4: Number(r["s4"]),
+        received: receivedOf(r),
+      }));
+      let from = 0;
+      return db
         .all("SELECT * FROM qn_minutes WHERE session_id = ? ORDER BY ts", [s.id])
-        .map((r) => [
-          iso(r["ts"]),
-          s.id,
-          cell(r["coincidences"]),
-          cell(r["untimed"]),
-          cell(r["timing"]),
-          cell(r["pressure_mbar"]),
-          cell(r["temperature_c"]),
-          cell(r["orphans"]),
-        ]),
+        .map((r) => {
+          const ts = Number(r["ts"]);
+          // Both lists are in time order: skip the intervals that ended before this minute.
+          while (from < intervals.length && (intervals[from]?.endMs ?? 0) <= ts) from += 1;
+          const near = intervals.slice(from, from + 10);
+          return [
+            iso(r["ts"]),
+            s.id,
+            cell(r["coincidences"]),
+            cell(r["untimed"]),
+            cell(r["timing"]),
+            cell(r["pressure_mbar"]),
+            cell(r["temperature_c"]),
+            cell(r["orphans"]),
+            checkMinute(ts, near),
+          ];
+        });
+    },
   );
   writeCsv(
     file("scalers.csv"),
-    "start_utc,end_utc,seconds,session_id,ch0,ch1,ch2,ch3,coincidences,interval_counts",
+    "start_utc,end_utc,seconds,session_id,ch0,ch1,ch2,ch3,coincidences,interval_counts,events_received,daq_check",
     o.sessions,
     (s) =>
-      db
-        .all("SELECT * FROM qn_scalers WHERE session_id = ? ORDER BY start_ms", [s.id])
-        .map((r) => [
-          iso(r["start_ms"]),
-          iso(r["end_ms"]),
-          ((Number(r["end_ms"]) - Number(r["start_ms"])) / 1000).toFixed(3),
-          s.id,
-          ...["s0", "s1", "s2", "s3", "s4"].map((k) => cell(r[k])),
-          r["reset_before"] === 1 ? "yes" : "no",
-        ]),
+      scalers(s.id).map((r) => [
+        iso(r["start_ms"]),
+        iso(r["end_ms"]),
+        ((Number(r["end_ms"]) - Number(r["start_ms"])) / 1000).toFixed(3),
+        s.id,
+        ...["s0", "s1", "s2", "s3", "s4"].map((k) => cell(r[k])),
+        r["reset_before"] === 1 ? "yes" : "no",
+        cell(receivedOf(r)),
+        checkScalers(Number(r["s4"]), receivedOf(r)),
+      ]),
   );
   if (o.triggers === true) {
     writeCsv(

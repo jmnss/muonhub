@@ -64,6 +64,7 @@ beforeEach(async () => {
     s: [9189, 1995, 0, 0, 595],
     source: "ST",
     resetBefore: true,
+    received: 594,
   });
   qn.insertTrigger("sci1", {
     seq: 0,
@@ -178,6 +179,28 @@ describe("selectSessions", () => {
   });
 });
 
+describe("a database from before the received-events count", () => {
+  it("gains the column when the agent opens it, and can be exported without it", async () => {
+    writer.exec("ALTER TABLE qn_scalers DROP COLUMN received");
+    const db = await openArchive(dir);
+    const sessions = selectSessions(listSessions(db), { ids: ["sci1"] });
+    exportArchive(db, { sessions, outDir: join(dir, "old") });
+    expect(readFileSync(join(dir, "old", "scalers.csv"), "utf8")).toContain("595,yes,,unknown");
+    db.close();
+    const again = new QuarkNetStore(writer);
+    expect(again.scalerIntervals("sci1")).toHaveLength(2);
+    again.insertScalerInterval("sci1", {
+      startMs: T + 120_000,
+      endMs: T + 180_000,
+      s: [1, 1, 0, 0, 1],
+      source: "ST",
+      resetBefore: true,
+      received: 1,
+    });
+    expect(again.scalerIntervals("sci1")[2]?.received).toBe(1);
+  });
+});
+
 describe("exportArchive", () => {
   const lines = (f: string): string[] =>
     readFileSync(join(dir, "out", f), "utf8")
@@ -196,10 +219,10 @@ describe("exportArchive", () => {
   it("writes the minutes of science sessions, absent quantities as empty cells", async () => {
     await doExport([]);
     expect(lines("minutes.csv")).toEqual([
-      "minute_utc,session_id,coincidences,untimed,timing,pressure_mbar,temperature_c,orphans",
-      "2026-12-08T12:00:00.000Z,sci1,600,0,full,985.5,24.6,0",
-      "2026-12-08T12:01:00.000Z,sci1,620,3,partial,,,0",
-      "2026-12-08T12:21:00.000Z,sci2,0,0,full,,,0",
+      "minute_utc,session_id,coincidences,untimed,timing,pressure_mbar,temperature_c,orphans,daq_check",
+      "2026-12-08T12:00:00.000Z,sci1,600,0,full,985.5,24.6,0,unknown",
+      "2026-12-08T12:01:00.000Z,sci1,620,3,partial,,,0,ok",
+      "2026-12-08T12:21:00.000Z,sci2,0,0,full,,,0,unknown",
     ]);
     expect(readdirSync(join(dir, "out")).sort()).toEqual([
       "minutes.csv",
@@ -216,9 +239,9 @@ describe("exportArchive", () => {
   it("writes the scaler intervals and says which rows are interval counts", async () => {
     await doExport(["sci1"]);
     expect(lines("scalers.csv")).toEqual([
-      "start_utc,end_utc,seconds,session_id,ch0,ch1,ch2,ch3,coincidences,interval_counts",
-      "2026-12-08T12:00:00.000Z,2026-12-08T12:00:59.500Z,59.500,sci1,4927,2093,0,0,544,no",
-      "2026-12-08T12:00:59.500Z,2026-12-08T12:02:00.000Z,60.500,sci1,9189,1995,0,0,595,yes",
+      "start_utc,end_utc,seconds,session_id,ch0,ch1,ch2,ch3,coincidences,interval_counts,events_received,daq_check",
+      "2026-12-08T12:00:00.000Z,2026-12-08T12:00:59.500Z,59.500,sci1,4927,2093,0,0,544,no,,unknown",
+      "2026-12-08T12:00:59.500Z,2026-12-08T12:02:00.000Z,60.500,sci1,9189,1995,0,0,595,yes,594,ok",
     ]);
   });
 
