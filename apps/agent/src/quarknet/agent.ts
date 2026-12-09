@@ -337,6 +337,8 @@ export class QuarkNetAgent {
   private rawFailed = false;
   private storageHalted = false;
   private diskFree: number | null = null;
+  /** The watched drives last found unreadable, joined (empty when none). */
+  private unreadableDrives = "";
   private diskLevel: DiskLevel = "ok";
   private diskTimer: NodeJS.Timeout | null = null;
   private restarts = 0;
@@ -881,6 +883,17 @@ export class QuarkNetAgent {
       return;
     }
     this.diskFree = free;
+    const unreadable = probe.unreadable?.() ?? [];
+    const paths = unreadable.map((u) => u.path).join(", ");
+    // A changed set of drives renews the condition, so its message names the drives now unread.
+    if (paths !== this.unreadableDrives) this.reporter.clear("disk-watch-unreadable");
+    this.unreadableDrives = paths;
+    if (unreadable.length > 0)
+      this.reporter.raise(
+        "disk-watch-unreadable",
+        `cannot read the free space of ${paths}; that drive is not guarded (check disk.watch)`,
+        { drives: unreadable },
+      );
     const level = classifyDisk(free, limits.lowBytes, limits.floorBytes);
     this.diskLevel = level;
     if (level === "ok") this.reporter.clear("disk-low");

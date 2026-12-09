@@ -324,7 +324,8 @@ to the cloud spec. No geometry default is invented: area and thickness are enter
 - [ ] CA7: `pnpm typecheck`, `lint`, `build`, `test` green. Reviews by `code-reviewer`,
       `silent-failure-hunter`, `physicist`, and `security-reviewer` applied. *Not yet: the
       whole-branch run and reviews (plan Task 12 steps 2-3) are pending; the physicist review of
-      the §7.1 amendment is applied (veto, O1/O2 open).*
+      the §7.1 amendment is applied (veto, O1/O2 open). The 2026-12-08/09 console acquisition has
+      had all four reviews, applied, and the workspace checks pass (2026-12-09).*
 
 ## Validation in practice (LEOPARD)
 

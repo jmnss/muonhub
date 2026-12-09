@@ -9,6 +9,8 @@ import { release } from "node:os";
 
 export interface DiskProbe {
   freeBytes(): Promise<number>;
+  /** Watched drives that could not be read at the last `freeBytes` (they guard nothing then). */
+  unreadable?(): readonly { path: string; error: string }[];
 }
 
 /**
@@ -37,15 +39,35 @@ async function statfsFree(dir: string): Promise<number> {
   return Number(s.bavail) * Number(s.bsize);
 }
 
-/** The free space of `dir`, or of the fullest of `alsoWatch` when that is less. */
+/**
+ * The free space of `dir`, or of the fullest of `alsoWatch` when that is less. A failure to read
+ * `dir` fails the probe; a watched drive that cannot be read (not mounted, a typo in `disk.watch`)
+ * is left out and listed by `unreadable`, so it cannot switch the guard off for the data's own disk.
+ */
 export function createStatfsProbe(
   dir: string,
   alsoWatch: readonly string[] = [],
   free: (dir: string) => Promise<number> = statfsFree,
 ): DiskProbe {
+  let failed: { path: string; error: string }[] = [];
   return {
     async freeBytes() {
-      return Math.min(...(await Promise.all([dir, ...alsoWatch].map(free))));
+      const [own, others] = await Promise.all([free(dir), Promise.allSettled(alsoWatch.map(free))]);
+      const values = [own];
+      const now: { path: string; error: string }[] = [];
+      others.forEach((o, i) => {
+        if (o.status === "fulfilled") values.push(o.value);
+        else
+          now.push({
+            path: alsoWatch[i] as string,
+            error: o.reason instanceof Error ? o.reason.message : String(o.reason),
+          });
+      });
+      failed = now;
+      return Math.min(...values);
+    },
+    unreadable() {
+      return failed;
     },
   };
 }

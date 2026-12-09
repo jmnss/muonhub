@@ -1,4 +1,14 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -328,6 +338,24 @@ describe("exportArchive", () => {
     writeFileSync(join(dir, "out", "minutes.csv"), "mine");
     await expect(doExport(["sci1"])).rejects.toThrow(/not empty/);
     expect(readFileSync(join(dir, "out", "minutes.csv"), "utf8")).toBe("mine");
+  });
+
+  it("the export is readable only by its owner (it holds the site's position)", async () => {
+    const names = await doExport(["sci1"], { raw: true, triggers: true });
+    expect(statSync(join(dir, "out")).mode & 0o777).toBe(0o700);
+    for (const n of names) expect(statSync(join(dir, "out", n)).mode & 0o777).toBe(0o600);
+  });
+
+  it("refuses an output path that is a link, even to an empty directory of the user", async () => {
+    mkdirSync(join(dir, "elsewhere"));
+    symlinkSync(join(dir, "elsewhere"), join(dir, "out"));
+    await expect(doExport(["sci1"])).rejects.toThrow(/symbolic link/);
+    expect(readdirSync(join(dir, "elsewhere"))).toEqual([]);
+  });
+
+  it("refuses an output path that is a file", async () => {
+    writeFileSync(join(dir, "out"), "");
+    await expect(doExport(["sci1"])).rejects.toThrow(/not a directory/);
   });
 
   it("does not create the output directory when there is nothing to export", async () => {

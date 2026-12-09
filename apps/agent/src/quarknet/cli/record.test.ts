@@ -90,6 +90,16 @@ describe("runRecord", () => {
     conditions = [{ code: "disk-low", message: "disk low: 900 MB free", since: rig.now() }];
     await rig.run(61_000, 1000);
     expect(err.at(-1)).toMatch(/^WARNING: disk low: 900 MB free/);
+    conditions = [
+      {
+        code: "disk-watch-unreadable",
+        message:
+          "cannot read the free space of /mnt/d; that drive is not guarded (check disk.watch)",
+        since: rig.now(),
+      },
+    ];
+    await rig.run(61_000, 1000);
+    expect(err.at(-1)).toMatch(/^WARNING: cannot read the free space of \/mnt\/d/);
     conditions = [];
     interrupt?.();
     await rig.drive(done, 5000, 50);

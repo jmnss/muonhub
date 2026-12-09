@@ -9,6 +9,7 @@
 import {
   closeSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   fsyncSync,
   openSync,
@@ -16,7 +17,7 @@ import {
   writeFileSync,
   writeSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { z } from "zod";
 import { v2 } from "@muonhub/shared";
 import { openNodeSqlite, type SqlDriver } from "../store/sqlite.js";
@@ -155,7 +156,7 @@ const iso = (ms: unknown): string => new Date(Number(ms)).toISOString();
 const cell = (v: unknown): string => (v === null || v === undefined ? "" : String(v));
 
 function writeChunks(path: string, chunks: Iterable<string>): void {
-  const fd = openSync(path, "wx");
+  const fd = openSync(path, "wx", FILE_MODE);
   try {
     for (const c of chunks) {
       // writeSync may write less than asked (a nearly full disk): the rest is written or it throws.
@@ -273,13 +274,45 @@ const EXPORT_NOTES = {
   site: "as configured when exported, not stored with each session.",
 };
 
+/** Exported files hold the site's position: readable by their owner only, like the store. */
+const FILE_MODE = 0o600;
+const DIR_MODE = 0o700;
+
+/**
+ * Creates the output directory, owner-only, or accepts an existing one only when it is a real,
+ * empty directory of this user: never a link, nor a directory another user prepared to read or
+ * replace the files.
+ */
+function prepareOutDir(outDir: string): void {
+  let st: ReturnType<typeof lstatSync>;
+  try {
+    st = lstatSync(outDir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    mkdirSync(dirname(outDir), { recursive: true, mode: DIR_MODE });
+    // Not recursive: a directory someone else created meanwhile fails here (EEXIST), not later.
+    mkdirSync(outDir, { mode: DIR_MODE });
+    return;
+  }
+  if (st.isSymbolicLink()) {
+    throw new Error(`${outDir} is a symbolic link: choose a real directory with --out`);
+  }
+  if (!st.isDirectory()) {
+    throw new Error(`${outDir} is not a directory: choose another --out directory`);
+  }
+  const uid = process.getuid?.();
+  if (uid !== undefined && st.uid !== uid) {
+    throw new Error(`${outDir} belongs to another user: choose another --out directory`);
+  }
+  if (readdirSync(outDir).length > 0) {
+    throw new Error(`${outDir} is not empty: choose another --out directory`);
+  }
+}
+
 /** Writes the files and returns their names. */
 export function exportArchive(db: SqlDriver, o: ExportOptions): string[] {
   if (o.sessions.length === 0) throw new Error("no sessions to export");
-  if (existsSync(o.outDir) && readdirSync(o.outDir).length > 0) {
-    throw new Error(`${o.outDir} is not empty: choose another --out directory`);
-  }
-  mkdirSync(o.outDir, { recursive: true });
+  prepareOutDir(o.outDir);
   const files: string[] = [];
   const file = (name: string): string => {
     files.push(name);
@@ -408,7 +441,7 @@ export function exportArchive(db: SqlDriver, o: ExportOptions): string[] {
       null,
       2,
     ) + "\n",
-    { flag: "wx" },
+    { flag: "wx", mode: FILE_MODE },
   );
   return files;
 }

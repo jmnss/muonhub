@@ -86,7 +86,9 @@ wired for this device type yet; everything is stored in `agent.db` (`qn_*` table
 The QuarkNet store syncs to disk every 10 s instead of at every line (`synchronous = NORMAL` in WAL
 mode): a killed process loses nothing that was stored, a power cut loses about 10 s. A calibration
 session yields no per-minute records. Under WSL the free-space guard also watches `/mnt/c`; set
-`"disk": { "watch": ["/mnt/d"] }` when the distribution lives on another Windows drive.
+`"disk": { "watch": ["/mnt/d"] }` when the distribution lives on another Windows drive. A watched
+drive that cannot be read raises `disk-watch-unreadable` and is left out; the state directory's own
+disk is always guarded.
 A minute is withheld until a coincidence after its end shows the acquisition still worked; a pause
 longer than max(5 s, 30 mean intervals) removes the minutes it touches (`quarknet-daq-stall`), and
 while the board answers but sends no coincidence the condition `quarknet-no-coincidences` is raised.
@@ -146,7 +148,7 @@ LEOPARD board on a workstation (save as `~/.config/muonhub/agent.json`):
 | `quarknet calibrate hv --channel N --reference M [--seconds 120]` | guided plateau: you type the voltage read at the power distribution box (`0.85`, `0,85`, `850 mV`); `u` undoes the last point, `d` finishes; accept the suggestion, override with your voltage, or discard. With no plateau (at least 0.2 V flat, slope below 5 % per 0.1 V), or a still-rising curve, there is no suggestion. Saves a versioned calibration |
 | `quarknet record [--minutes N]` | continuous acquisition in this terminal (mode B; with a daemon running, the daemon already records): one line per complete minute, `NOT RECORDING` while no minute can be stored (board away, no coincidences, store failed), a clean end on Ctrl-C, SIGTERM or SIGHUP, exit code 3 when it recorded nothing |
 | `quarknet sessions [--all]` | stored sessions with minutes, coincidences and mean rate. Reads the database only (read-only), also during a recording |
-| `quarknet export [--session ID]... [--since UTC] [--until UTC] [--out DIR] [--triggers] [--raw]` | `minutes.csv`, `scalers.csv`, `hours.csv`, `sessions.json`, and on request `triggers.csv` and the raw board text. Refuses a non-empty directory ([guide](../user-manual/RECORDING-WITH-A-QUARKNET-DETECTOR.md)) |
+| `quarknet export [--session ID]... [--since UTC] [--until UTC] [--out DIR] [--triggers] [--raw]` | `minutes.csv`, `scalers.csv`, `hours.csv`, `sessions.json`, and on request `triggers.csv` and the raw board text. Owner-only files; refuses a non-empty directory, a link, or another user's directory ([guide](../user-manual/RECORDING-WITH-A-QUARKNET-DETECTOR.md)) |
 | `quarknet calibrations [--apply VERSION]` | list stored calibrations, or apply one's thresholds (starts a new session; HV values are reminders: set them by hand) |
 
 Every command the CLI causes is printed as `> CMD`, and is stored in the raw layer (console lines

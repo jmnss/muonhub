@@ -105,6 +105,9 @@ export async function runRecord(
       for (const c of s.conditions.filter((x) => x.code === "disk-low")) {
         io.err(`WARNING: ${c.message}; recording stops when the disk is nearly full.`);
       }
+      for (const c of s.conditions.filter((x) => x.code === "disk-watch-unreadable")) {
+        io.err(`WARNING: ${c.message}.`);
+      }
     }, TICK_MS);
   });
   clearInterval(timer);

@@ -100,7 +100,7 @@ interface Rig {
   /** Return false to drop a line the board sent (lost on the wire). */
   filter: { fn: ((text: string) => boolean) | null };
   /** Free bytes the disk probe reports. */
-  disk: { free: number };
+  disk: { free: number; unreadable: { path: string; error: string }[] };
   now: () => number;
   /** Stops the agent while simulated time keeps running (the end queries need the clock). */
   stop(): Promise<void>;
@@ -147,7 +147,7 @@ async function makeRig(
   const failWrite = new Set<string>();
   const mute = { on: false };
   const filter: { fn: ((text: string) => boolean) | null } = { fn: null };
-  const disk = { free: 10_000_000_000 };
+  const disk = { free: 10_000_000_000, unreadable: [] as { path: string; error: string }[] };
   const pump = (src: TestSource): void => {
     for (const l of board.drainLines()) {
       if (mute.on || (filter.fn !== null && !filter.fn(l))) continue;
@@ -189,7 +189,10 @@ async function makeRig(
     backoffMaxMs: 100,
     ...(o.withDisk === true
       ? {
-          diskProbe: { freeBytes: () => Promise.resolve(disk.free) } satisfies DiskProbe,
+          diskProbe: {
+            freeBytes: () => Promise.resolve(disk.free),
+            unreadable: () => disk.unreadable,
+          } satisfies DiskProbe,
           disk: { lowBytes: 2_000_000_000, floorBytes: 500_000_000 },
           diskIntervalMs: 1000,
         }
@@ -764,6 +767,26 @@ describe("silent failures: raw layer (finding 1)", () => {
     r.disk.free = 10_000_000_000;
     await r.until(() => running(r)() && r.agent.status().session?.id !== sid, 60_000);
     expect(r.reporter.has("storage-stopped")).toBe(false);
+    await r.stop();
+  }, 60_000);
+
+  it("a watched drive that cannot be read is a condition; recording goes on", async () => {
+    const r = await makeRig({ withDisk: true });
+    await r.agent.start();
+    await r.until(running(r));
+    const sid = r.agent.status().session?.id ?? "";
+    r.disk.unreadable = [{ path: "/mnt/d", error: "ENOENT" }];
+    await r.run(3000, 250);
+    expect(r.reporter.has("disk-watch-unreadable")).toBe(true);
+    expect(r.agent.status().session?.id).toBe(sid);
+    expect(r.agent.panelStatus().disk.level).toBe("ok");
+    r.disk.unreadable = [{ path: "/mnt/e", error: "EIO" }];
+    await r.run(3000, 250);
+    const c = r.agent.status().conditions.find((x) => x.code === "disk-watch-unreadable");
+    expect(c?.message).toMatch(/\/mnt\/e;/);
+    r.disk.unreadable = [];
+    await r.run(3000, 250);
+    expect(r.reporter.has("disk-watch-unreadable")).toBe(false);
     await r.stop();
   }, 60_000);
 

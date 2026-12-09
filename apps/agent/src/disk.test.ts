@@ -20,6 +20,25 @@ describe("createStatfsProbe", () => {
     expect(await p.freeBytes()).toBe(22);
     rmSync(d, { recursive: true });
   });
+
+  it("an unreadable watched drive is reported and the readable ones still guard the data", async () => {
+    const free: Record<string, number> = { "/state": 900, "/mnt/c": 300 };
+    const read = (x: string): Promise<number> =>
+      x in free ? Promise.resolve(free[x] as number) : Promise.reject(new Error(`ENOENT ${x}`));
+    const p = createStatfsProbe("/state", ["/mnt/d", "/mnt/c"], read);
+    expect(await p.freeBytes()).toBe(300);
+    expect(p.unreadable?.()).toEqual([{ path: "/mnt/d", error: "ENOENT /mnt/d" }]);
+    free["/mnt/d"] = 50;
+    expect(await p.freeBytes()).toBe(50);
+    expect(p.unreadable?.()).toEqual([]);
+  });
+
+  it("an unreadable state directory still fails the probe", async () => {
+    const p = createStatfsProbe("/state", ["/mnt/c"], (x) =>
+      x === "/mnt/c" ? Promise.resolve(10) : Promise.reject(new Error("EIO")),
+    );
+    await expect(p.freeBytes()).rejects.toThrow("EIO");
+  });
 });
 
 describe("drivesToWatch", () => {

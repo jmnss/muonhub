@@ -18,6 +18,12 @@ Continues [`2026-12-08-QUARKNET-SESSION-RECORD.md`](2026-12-08-QUARKNET-SESSION-
    `board_temperature_c`) and carry the event time by the board's counter and the configured site.
    *Physicist review.*
 
+5. **Security review of the console acquisition** (resumed session, after the computer shut down
+   overnight): one medium and one low finding, both applied. A `disk.watch` drive that cannot be
+   read no longer switches off the free-space guard (it raises `disk-watch-unreadable`), and
+   exports are owner-only and refuse a link or another user's directory. Nothing in the delta
+   reaches the network; SQL is parameterised; no board text reaches a CSV. *security-reviewer.*
+
 ## Facts established
 
 - **Memory leak in the device read loop** (`sources/supervisor.ts`, present since the first agent
@@ -38,6 +44,13 @@ Continues [`2026-12-08-QUARKNET-SESSION-RECORD.md`](2026-12-08-QUARKNET-SESSION-
 - **Board clock against the computer's** on the 1717 stored events of session `f5a4cddf`
   (2026-11-23): over 175 s the computer's receive times wander between 0.55 s behind and 0.36 s
   ahead of the board's 25 MHz counter (`board_s` in the export). **[verified]** (stored data)
+- **What board-timed minutes would change**, on the same 1717 events: placing each event in its
+  minute by the board's counter (anchored at the median offset) instead of the computer's receive
+  time moves 6 events (0.35 %) across the 3 minute boundaries, about 2 per boundary in a minute of
+  about 600, against a Poisson error of about 4 %. The computer's clock ran 0.08 % slower than the
+  board's over the 175 s (a linear fit through ±0.23 s jitter; too short to call a drift).
+  **[verified]** (stored data) Board-timed minutes are therefore not worth the change before the
+  24-hour run shows otherwise. *Adjutant's call.*
 - The 2026-12-08 note that the WSL monotonic clock ran 1.5 % fast is far beyond normal clock
   slewing: **to be re-measured** against the board's 25 MHz counter.
 
@@ -49,5 +62,6 @@ Continues [`2026-12-08-QUARKNET-SESSION-RECORD.md`](2026-12-08-QUARKNET-SESSION-
 - Minutes and scaler intervals are compared on the host timeline; with a GPS fix and a host clock
   off by more than 2 s they would be shifted (code review). Not reachable at LEOPARD (no GPS fix).
 - Minute assignment still uses the computer's clock without GPS; the board's counter could time
-  every event (as `board_s` does in exports) and make minutes immune to a slow computer.
+  every event (as `board_s` does in exports). On the stored data it would move 0.35 % of events
+  (above): revisit only if the 24-hour run shows a larger effect.
 - HV calibration of both channels, and the pressure reference, as on 2026-12-08.

@@ -65,7 +65,9 @@ tmux new -s quarknet        # then: scripts/quarknet record
 Keep the computer from sleeping, and watch the disk: plan for about **1.6 kB per coincidence**
 (1.4 GB per day at 600 per minute, 2.3 GB per day at 1000). Recording stops cleanly when the disk is
 nearly full. On WSL the space that counts is that of the Windows drive `C:`; if your distribution
-lives on another drive, set `"disk": { "watch": ["/mnt/d"] }` in the configuration.
+lives on another drive, set `"disk": { "watch": ["/mnt/d"] }` in the configuration. If a drive
+listed there cannot be read, `record` prints a `WARNING` every minute: that drive is then not
+guarded, though the disk holding the data still is.
 
 ## 3. See what was recorded
 
@@ -88,6 +90,8 @@ scripts/quarknet export --triggers --raw --out my-data         # also every even
 ```
 
 Exporting never changes or deletes the stored data, and never overwrites a folder with files in it.
+The exported folder and files are readable only by you, since `sessions.json` holds the site's
+position: to share them, copy them or change their permissions (`chmod -R go+rX my-data`).
 Short sessions from trying things out are science sessions too: choose yours with `--session`.
 
 | File | One row per | Columns to know |
