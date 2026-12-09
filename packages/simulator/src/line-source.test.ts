@@ -68,7 +68,9 @@ describe("createVirtualDetector", () => {
     const b = renderDeviceLines(simulate(big));
     expect(a.length).toBeGreaterThan(100_000);
     expect(a).toEqual(b);
-  });
+    // Two runs of 10^5 lines take about 40 s on a loaded workstation: more than the default timeout
+    // when every package's suite runs at once.
+  }, 180_000);
 
   it("paced mode with an injected clock emits at the expected host times (CA10)", async () => {
     let now = 1_000_000;
