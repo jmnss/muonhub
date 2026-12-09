@@ -162,7 +162,8 @@ export class SourceSupervisor {
     let yieldCounter = 0;
     // Settles the read in progress when the port stays silent. One promise per read: racing each
     // read against a single long-lived promise added a reaction to it per chunk, and so kept every
-    // chunk of the connection in memory (about 1.4 GB a day at the QuarkNet board's rate).
+    // chunk of the connection in memory (about 685 bytes each: of the order of 1 GB a day at the
+    // QuarkNet board's rate).
     let abandon: ((v: "silence") => void) | null = null;
     let abandoned = false;
     const timers: { t: NodeJS.Timeout | null } = { t: null };

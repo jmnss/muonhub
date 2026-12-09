@@ -93,7 +93,7 @@ while the board answers but sends no coincidence the condition `quarknet-no-coin
 Each periodic scaler interval stores the events received and its length by the board's clock, so
 `quarknet-events-lost` reports lines lost between board and computer.
 
-### QuarkNet command line: console, scalers, calibration
+### QuarkNet command line: console, scalers, calibration, recording and export
 
 `muonhub-agent quarknet <command>` (built path: `node apps/agent/dist/cli.js quarknet ...`).
 The daemon keeps sole ownership of the serial port (ADR-007), so there are two ways in:
@@ -144,9 +144,9 @@ LEOPARD board on a workstation (save as `~/.config/muonhub/agent.json`):
 | `quarknet scalers [--seconds 60]` | one `RB` ... `DS` measurement: hex and decimal counts, rate per minute ± sigma, expected accidentals, the interval by the board's CPLD S5 clock (used for the rates) and the host-time cross-check |
 | `quarknet calibrate threshold --channel N --from MV --to MV --step MV [--seconds 10]` | threshold scan, each point live, table and text plot at the end. Ctrl-C aborts and restores the configuration |
 | `quarknet calibrate hv --channel N --reference M [--seconds 120]` | guided plateau: you type the voltage read at the power distribution box (`0.85`, `0,85`, `850 mV`); `u` undoes the last point, `d` finishes; accept the suggestion, override with your voltage, or discard. With no plateau (at least 0.2 V flat, slope below 5 % per 0.1 V), or a still-rising curve, there is no suggestion. Saves a versioned calibration |
-| `quarknet record [--minutes N]` | continuous acquisition in this terminal (mode B; with a daemon running, the daemon already records): one line per complete minute, `NOT RECORDING` while the board is away, a clean end on Ctrl-C, SIGTERM or SIGHUP |
+| `quarknet record [--minutes N]` | continuous acquisition in this terminal (mode B; with a daemon running, the daemon already records): one line per complete minute, `NOT RECORDING` while no minute can be stored (board away, no coincidences, store failed), a clean end on Ctrl-C, SIGTERM or SIGHUP, exit code 3 when it recorded nothing |
 | `quarknet sessions [--all]` | stored sessions with minutes, coincidences and mean rate. Reads the database only (read-only), also during a recording |
-| `quarknet export [--session ID]... [--since UTC] [--until UTC] [--out DIR] [--triggers] [--raw]` | `minutes.csv`, `scalers.csv`, `sessions.json`, and on request `triggers.csv` and the raw board text. Refuses a non-empty directory ([guide](../user-manual/RECORDING-WITH-A-QUARKNET-DETECTOR.md)) |
+| `quarknet export [--session ID]... [--since UTC] [--until UTC] [--out DIR] [--triggers] [--raw]` | `minutes.csv`, `scalers.csv`, `hours.csv`, `sessions.json`, and on request `triggers.csv` and the raw board text. Refuses a non-empty directory ([guide](../user-manual/RECORDING-WITH-A-QUARKNET-DETECTOR.md)) |
 | `quarknet calibrations [--apply VERSION]` | list stored calibrations, or apply one's thresholds (starts a new session; HV values are reminders: set them by hand) |
 
 Every command the CLI causes is printed as `> CMD`, and is stored in the raw layer (console lines

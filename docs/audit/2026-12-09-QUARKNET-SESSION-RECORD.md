@@ -23,7 +23,9 @@ Continues [`2026-12-08-QUARKNET-SESSION-RECORD.md`](2026-12-08-QUARKNET-SESSION-
 - **Memory leak in the device read loop** (`sources/supervisor.ts`, present since the first agent
   commit): every chunk raced against one long-lived promise, which kept a reaction, and so the
   chunk, for the whole connection. About 90 MB per 10 min at the virtual board's 47 events/s;
-  200 000 chunks kept 137 MB. Fixed and covered by a test. **[verified by running]**
+  200 000 chunks kept 137 MB, about 685 bytes each. At the real board's 10 to 17 events a second,
+  each of 3 to 5 lines read in a few chunks, that is of the order of 1 GB a day (an estimate, not
+  measured). Fixed and covered by a test. **[verified by running]**
 - **Scaler intervals by the board's clock** on the stored LEOPARD data of 2026-11-23: 60 intervals
   of 60 s and 12 of 61 s; 72 intervals summed 4332 s by the board and 4333 s by the computer.
   **[verified]** (stored data)

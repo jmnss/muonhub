@@ -2,7 +2,9 @@
 
 - **Status:** in-progress (approved 2026-11-18 by the LEOPARD contributor in the fork; pending the
   maintainer. Implemented 2026-11-23 except the FR4 consistency verdict, which waits for open items
-  O1/O2 of the theoretical foundation §7.1, and the validation in practice at LEOPARD)
+  O1/O2 of the theoretical foundation §7.1, and the validation in practice at LEOPARD; console
+  acquisition, DAQ checks and exports implemented 2026-12-08/09 against the virtual board, not yet
+  run on the real board)
 - **Milestone:** fork work by a LEOPARD lab contributor, proposed to the maintainer when it is
   validated; its milestone placement (likely M4 Open platform, or a dedicated device-integration
   milestone) is the maintainer's decision. Branch `feat/quarknet-daq`, built on

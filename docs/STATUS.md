@@ -1,6 +1,6 @@
 # MuonHub — Status
 
-_Last updated: 2026-11-13 · version `6.0.0-alpha.2.5` · branches `feat/m1-core-agent` (M1) and `feat/m2-web-platform` (M2, built on M1)_
+_Last updated: 2026-12-09 · version `6.0.0-alpha.2.5` · branches `feat/m1-core-agent` (M1) and `feat/m2-web-platform` (M2, built on M1)_
 
 ## Milestones (plan: [`product/ROADMAP.md`](product/ROADMAP.md))
 
@@ -55,7 +55,7 @@ maintainer reviews it as a whole when presented. It does not change the M1/M2 pl
 
 | Part | State |
 |---|---|
-| Spec 0093 | in progress: implemented 2026-11-23 except the consistency verdict and the validation in practice |
+| Spec 0093 | in progress: implemented 2026-11-23 except the consistency verdict and the validation in practice; console acquisition, DAQ checks and exports 2026-12-08/09 (virtual board) |
 | Agent: serial write path, decoder, local storage, raw export, runtime | ✅ against the virtual board and the real LEOPARD capture fixtures |
 | Calibration engine, CLI console and panel pages | ✅ board control on an owner-only socket; security review applied |
 | Console acquisition (`scripts/quarknet record`, `sessions`, `export`) | ✅ 2026-12-08 against the virtual board, reviewed 2026-12-09 (code, silent failures, physics); not yet run on the real board |

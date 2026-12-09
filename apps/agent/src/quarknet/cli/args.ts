@@ -13,7 +13,8 @@ export const QUARKNET_USAGE = [
   "  export [--session ID]... [--since UTC] [--until UTC] [--out DIR] [--triggers] [--raw]",
   "With a running daemon the commands go through its control socket. Without one, --port opens the",
   "serial device in this process (the daemon must be stopped: it holds the port). A configuration",
-  "file given with --config, or ~/.config/muonhub/agent.json, replaces --port.",
+  "file given with --config, or ~/.config/muonhub/agent.json, makes --port unnecessary; --port",
+  "replaces its source.",
 ].join("\n");
 
 export type QuarkNetCommand =

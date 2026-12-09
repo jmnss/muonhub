@@ -45,8 +45,8 @@ One line appears for each complete minute, in UTC:
 2026-12-08T08:03Z  coincidences 440 ± 21.0  singles/min Ch0 2480 Ch1 601  986 mbar  24.0 C
 ```
 
-- **Ctrl-C** (or closing the terminal) ends the session cleanly. If the computer crashes, the data
-  already stored stays; a power cut loses about the last ten seconds.
+- **Ctrl-C** (or closing the terminal) ends the session cleanly. If the program crashes, the data
+  already stored stays; a power cut or a crash of the computer loses about the last ten seconds.
 - **`NOT RECORDING`** is printed every minute while no minute can be stored, with the reason: the
   cable is unplugged (it reconnects by itself, as a new session), the coincidences stopped while the
   board still answers (high voltage, cables), or the store failed. The missing minutes are absent
@@ -64,7 +64,8 @@ tmux new -s quarknet        # then: scripts/quarknet record
 
 Keep the computer from sleeping, and watch the disk: plan for about **1.6 kB per coincidence**
 (1.4 GB per day at 600 per minute, 2.3 GB per day at 1000). Recording stops cleanly when the disk is
-nearly full. On WSL the space that counts is that of the Windows drive `C:`.
+nearly full. On WSL the space that counts is that of the Windows drive `C:`; if your distribution
+lives on another drive, set `"disk": { "watch": ["/mnt/d"] }` in the configuration.
 
 ## 3. See what was recorded
 
@@ -139,7 +140,7 @@ station declares; the separation here is only an example.)
   by up to about a second at a time, though right on average. One second in a 60 s minute is 1.7 %
   of that minute's rate, about half its Poisson error; over an hour it falls below 0.03 %. Without
   GPS, analyse hourly sums or longer, and take interval lengths from `board_seconds`.
-- **Dead time** is not corrected (the CRMD 6000 does not document it); at these rates it is at most
-  a few hundredths of a percent.
+- **Dead time** is not corrected (the CRMD 6000 does not document it); if it is 10 µs or less, it
+  changes the rate by at most 0.015 % at 15 events/s.
 - The rate of two stacked paddles is a **coincidence rate** for that geometry. Write down the areas,
   the separation, the orientation and the place.
