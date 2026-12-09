@@ -1,3 +1,5 @@
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { SourceSupervisor, type SupervisorHandlers } from "./supervisor.js";
 import type { AgentChunk, AgentLineSource, SourceFactory } from "./types.js";
@@ -187,4 +189,68 @@ describe("SourceSupervisor", () => {
     expect(errors).toHaveLength(2);
     await sup.stop();
   });
+});
+
+describe("a long connection", () => {
+  it("does not keep the chunks it has handed on (it used to, ~600 bytes each, for days)", async () => {
+    setFlagsFromString("--expose-gc");
+    const gc = runInNewContext("gc") as () => void;
+    const N = 200_000;
+    let delivered = 0;
+    const source: AgentLineSource = {
+      [Symbol.asyncIterator]: () => ({
+        next: () =>
+          Promise.resolve(
+            delivered >= N
+              ? { value: undefined, done: true as const }
+              : {
+                  value: { bytes: new Uint8Array(64), hostReceivedAtMs: delivered++ },
+                  done: false,
+                },
+          ),
+      }),
+      close: () => Promise.resolve(),
+    };
+    let heapAt1000 = 0;
+    let grown = Number.NaN;
+    let seen = 0;
+    let finish: () => void = () => undefined;
+    const ended = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const sup = new SourceSupervisor(
+      {
+        factory: {
+          description: "f",
+          baud: null,
+          reconnect: false,
+          open: () => Promise.resolve(source),
+        },
+        silenceMs: 60_000,
+      },
+      {
+        onConnected: () => undefined,
+        onChunk: () => {
+          seen += 1;
+          if (seen === 1000) {
+            gc();
+            heapAt1000 = process.memoryUsage().heapUsed;
+          }
+          if (seen === N) {
+            gc();
+            grown = process.memoryUsage().heapUsed - heapAt1000;
+          }
+        },
+        onLost: () => undefined,
+        onSilent: () => undefined,
+        onEnded: () => finish(),
+        onHandlerError: () => undefined,
+      },
+    );
+    sup.start();
+    await ended;
+    await sup.stop();
+    expect(seen).toBe(N);
+    expect(grown).toBeLessThan(20e6);
+  }, 60_000);
 });

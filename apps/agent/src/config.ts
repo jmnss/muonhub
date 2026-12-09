@@ -74,8 +74,30 @@ const ThresholdMv = z.number().int().min(0).max(4095);
  * `fold` 2 with channels 0 and 1 is sent as `WC 00 13`. `gateTicks` counts the 10 ns register
  * units (10 = 100 ns). `startupQueries` replaces the read-only queries sent after `CD`.
  */
+/**
+ * Where and how the detector measures (written into every export): the cutoff rigidity depends on the
+ * place and on the directions the telescope accepts. Every field is optional; what is known is given.
+ */
+export const QuarkNetSiteSchema = z.strictObject({
+  name: z.string().max(200).optional(),
+  latitudeDeg: z.number().min(-90).max(90).optional(),
+  longitudeDeg: z.number().min(-180).max(360).optional(),
+  altitudeM: z.number().min(-500).max(9000).optional(),
+  /** Direction of the telescope axis: 0 is vertical. */
+  axisZenithDeg: z.number().min(0).max(180).optional(),
+  axisAzimuthDeg: z.number().min(0).max(360).optional(),
+  paddleAreaCm2: z.number().positive().optional(),
+  /** Distance between the paddles. */
+  separationCm: z.number().nonnegative().optional(),
+  /** Material above or between the paddles (lead, concrete, roof...). */
+  absorber: z.string().max(500).optional(),
+  notes: z.string().max(2000).optional(),
+});
+export type QuarkNetSite = z.infer<typeof QuarkNetSiteSchema>;
+
 export const QuarkNetConfigSchema = z
   .strictObject({
+    site: QuarkNetSiteSchema.optional(),
     activeChannels: z.array(z.number().int().min(0).max(3)).min(1).max(4).optional(),
     fold: z.number().int().min(1).max(4).optional(),
     gateTicks: z.number().int().min(1).max(0xffff).optional(),
@@ -154,6 +176,11 @@ export const AgentConfigSchema = z.strictObject({
     .strictObject({
       lowBytes: z.number().int().positive().default(2_000_000_000),
       floorBytes: z.number().int().positive().default(200_000_000),
+      /**
+       * Other mount points whose free space also counts (QuarkNet agent). Default under WSL:
+       * `/mnt/c`, where the Linux disk file usually lives; give `/mnt/d` if it was moved there.
+       */
+      watch: z.array(z.string().min(1).max(4096)).max(8).optional(),
     })
     .prefault({}),
   storage: z

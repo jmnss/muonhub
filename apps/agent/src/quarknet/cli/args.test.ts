@@ -90,4 +90,12 @@ describe("record, sessions and export", () => {
     });
     expect(parseQuarkNetArgs(["export", "--since", "yesterday"]).ok).toBe(false);
   });
+
+  it("a date alone in --until includes that whole day, and a space works like T", () => {
+    const c = ok(["export", "--since", "2026-12-08 14:30", "--until", "2026-12-15"]).command;
+    expect(c).toMatchObject({
+      since: Date.UTC(2026, 11, 8, 14, 30),
+      until: Date.UTC(2026, 11, 16),
+    });
+  });
 });

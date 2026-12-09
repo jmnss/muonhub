@@ -50,6 +50,7 @@ function status(over: Partial<QnStatus> = {}): QnStatus {
       sigmaPerMin: [34.64, 30, 0, 0, 6],
     },
     lastError: null,
+    conditions: [],
     triggers: 5,
     orphanLines: 1,
     discardedMinutes: 0,

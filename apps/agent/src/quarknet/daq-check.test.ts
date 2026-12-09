@@ -60,6 +60,21 @@ describe("StallDetector", () => {
   });
 });
 
+describe("StallDetector across a change of clock", () => {
+  it("the first trigger timed by GPS after host-timed ones is not compared with them", () => {
+    const d = new StallDetector();
+    const t = feed(d, 0, 200, 100);
+    // The computer's clock is 40 s behind GPS: the GPS times jump ahead, then go on normally.
+    expect(d.observe(t + 40_100, "gps")).toBeNull();
+    expect(d.observe(t + 40_200, "gps")).toBeNull();
+    expect(d.confirmedUntil).toBe(t + 40_200);
+    // Ahead instead: going back to the host clock is not a pause either, nor a reason to wait.
+    expect(d.observe(t + 300, "host")).toBeNull();
+    expect(d.confirmedUntil).toBe(t + 300);
+    expect(d.observe(t + 300 + 6000, "host")).toBe(t + 300);
+  });
+});
+
 describe("checkScalers (hardware counter against events received)", () => {
   it("passes the real LEOPARD intervals and small boundary differences", () => {
     expect(checkScalers(544, 543)).toBe("ok");
@@ -70,6 +85,10 @@ describe("checkScalers (hardware counter against events received)", () => {
     expect(checkScalers(595, 560)).toBe("lost");
     expect(checkScalers(595, 0)).toBe("lost");
     expect(checkScalers(595, null)).toBe("unknown");
+  });
+  it("allows 0.2 % at high rates: 1 % would hide losses as large as a pressure effect", () => {
+    expect(checkScalers(3000, 2995)).toBe("ok");
+    expect(checkScalers(3000, 2990)).toBe("lost");
   });
   it("a low rate that both agree on is not a fault", () => {
     expect(checkScalers(300, 300)).toBe("ok");

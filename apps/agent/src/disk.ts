@@ -23,6 +23,15 @@ export function wslHostDrive(
   return /microsoft/i.test(kernel) && exists("/mnt/c") ? "/mnt/c" : null;
 }
 
+/** The drives watched besides the state directory: the configured ones, else the guessed WSL one. */
+export function drivesToWatch(
+  configured: readonly string[] | undefined,
+  hostDrive: string | null,
+): string[] {
+  if (configured !== undefined) return [...configured];
+  return hostDrive === null ? [] : [hostDrive];
+}
+
 async function statfsFree(dir: string): Promise<number> {
   const s = await statfs(dir);
   return Number(s.bavail) * Number(s.bsize);

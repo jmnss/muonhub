@@ -66,10 +66,15 @@ from the board's power-up state (`C0=17`, channels 0, 1, 2):
     "fold": 2,
     "thresholdsMv": { "0": 650, "1": 925 },
     "statusIntervalMin": 1,
-    "maintenanceMode": false
+    "maintenanceMode": false,
+    "site": { "name": "LEOPARD", "altitudeM": 2320, "axisZenithDeg": 0 }
   }
 }
 ```
+
+`site` (optional: `name`, `latitudeDeg`, `longitudeDeg`, `altitudeM`, `axisZenithDeg`,
+`axisAzimuthDeg`, `paddleAreaCm2`, `separationCm`, `absorber`, `notes`) is copied into every
+export's `sessions.json`; it is not sent to the board.
 
 `fold` 2 with channels 0 and 1 is sent as `WC 00 13`; `gateTicks` counts 10 ns register units. The
 agent sends `CD`, the read-only queries (`startupQueries`, default `DG DC DT DS BA TH TI V1 TL`), `TL`
@@ -80,7 +85,13 @@ backoff. Every reconnect, board reset or configuration change is a new session. 
 wired for this device type yet; everything is stored in `agent.db` (`qn_*` tables and the raw layer).
 The QuarkNet store syncs to disk every 10 s instead of at every line (`synchronous = NORMAL` in WAL
 mode): a killed process loses nothing that was stored, a power cut loses about 10 s. A calibration
-session yields no per-minute records. Under WSL the free-space guard also watches `/mnt/c`.
+session yields no per-minute records. Under WSL the free-space guard also watches `/mnt/c`; set
+`"disk": { "watch": ["/mnt/d"] }` when the distribution lives on another Windows drive.
+A minute is withheld until a coincidence after its end shows the acquisition still worked; a pause
+longer than max(5 s, 30 mean intervals) removes the minutes it touches (`quarknet-daq-stall`), and
+while the board answers but sends no coincidence the condition `quarknet-no-coincidences` is raised.
+Each periodic scaler interval stores the events received and its length by the board's clock, so
+`quarknet-events-lost` reports lines lost between board and computer.
 
 ### QuarkNet command line: console, scalers, calibration
 

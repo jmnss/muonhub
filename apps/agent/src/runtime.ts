@@ -15,7 +15,7 @@ import {
   type Binding,
 } from "./config.js";
 import { Daemon } from "./daemon.js";
-import { createStatfsProbe, wslHostDrive } from "./disk.js";
+import { createStatfsProbe, drivesToWatch, wslHostDrive } from "./disk.js";
 import { createLogger } from "./log.js";
 import { adoptListenFd } from "./panel/activation.js";
 import { loadOrCreatePanelToken } from "./panel/token.js";
@@ -218,7 +218,7 @@ export async function createQuarkNetAgent(
     config: config.quarknet ?? QuarkNetConfigSchema.parse({}),
     silenceWindowMs: config.silenceWindowSec * 1000,
     synthetic: config.source.kind === "virtual",
-    diskProbe: createStatfsProbe(config.stateDir, hostDrive === null ? [] : [hostDrive]),
+    diskProbe: createStatfsProbe(config.stateDir, drivesToWatch(config.disk.watch, hostDrive)),
     disk: config.disk,
   });
   return {

@@ -70,8 +70,9 @@ const VALUE_FLAGS = new Set([
 const SWITCHES = new Set(["--all", "--triggers", "--raw"]);
 
 /** An ISO date or date-time; without a time zone it is UTC, like every time the agent shows. */
-function parseUtc(text: string): number | null {
-  if (!/^\d{4}-\d{2}-\d{2}/.test(text)) return null;
+function parseUtc(spaced: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}/.test(spaced)) return null;
+  const text = spaced.replace(" ", "T");
   const zoned = /T/.test(text) && !/(Z|[+-]\d{2}:?\d{2})$/i.test(text) ? `${text}Z` : text;
   const ms = Date.parse(zoned);
   return Number.isNaN(ms) ? null : ms;
@@ -167,7 +168,8 @@ export function parseQuarkNetArgs(
         const ms = parseUtc(text);
         if (ms === null)
           return fail(`--${key} must be a UTC date such as 2026-12-08 or 2026-12-08T14:30`);
-        range[key] = ms;
+        // A date alone in --until means up to the end of that day.
+        range[key] = key === "until" && /^\d{4}-\d{2}-\d{2}$/.test(text) ? ms + 86_400_000 : ms;
       }
       const out = one("--out");
       return done({

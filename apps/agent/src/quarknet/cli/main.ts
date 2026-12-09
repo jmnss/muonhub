@@ -20,7 +20,7 @@ import { HttpQnClient } from "./http-client.js";
 import { QUARKNET_USAGE, parseQuarkNetArgs, type QuarkNetCommand } from "./args.js";
 import { renderStatus } from "./render.js";
 import { chooseMode } from "./select.js";
-import { runRecord } from "./record.js";
+import { runRecord, stopSignalHandler } from "./record.js";
 import { defaultStateDir, openStandalone, type Standalone } from "./standalone.js";
 import { runExport, runSessions } from "./archive-commands.js";
 import type { QnOps } from "../ops.js";
@@ -85,12 +85,7 @@ type BoardCommand = Exclude<QuarkNetCommand, { cmd: "record" | "sessions" | "exp
 
 /** Ctrl-C, `kill`, and a closed terminal all end a recording cleanly; a second one leaves at once. */
 function onStopSignal(fn: () => void): () => void {
-  let seen = false;
-  const handler = (): void => {
-    if (seen) process.exit(130);
-    seen = true;
-    fn();
-  };
+  const handler = stopSignalHandler(fn, (code) => process.exit(code));
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
   for (const s of signals) process.on(s, handler);
   return () => {
@@ -160,12 +155,11 @@ export async function runQuarkNetCli(
   if (command.cmd === "sessions" || command.cmd === "export") {
     // Reading what was recorded needs no board and works while a recording is running.
     try {
-      const stateDir =
-        a.stateDir ??
-        (existsSync(configPath) ? (await loadConfig(configPath)).stateDir : defaultStateDir());
+      const config = existsSync(configPath) ? await loadConfig(configPath) : null;
+      const stateDir = a.stateDir ?? config?.stateDir ?? defaultStateDir();
       return command.cmd === "sessions"
         ? await runSessions(stateDir, io, command.all)
-        : await runExport(stateDir, io, command);
+        : await runExport(stateDir, io, { ...command, site: config?.quarknet?.site });
     } catch (e) {
       io.err(`error: ${e instanceof Error ? e.message : String(e)}`);
       return 1;

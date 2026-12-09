@@ -168,6 +168,27 @@ describe("virtual QuarkNet board: events", () => {
     expect(events.length).toBeLessThanOrEqual(5 * n);
   });
 
+  it("a trigger never starts inside the previous one (a real board merges what falls there)", async () => {
+    // A rate high enough that thousands of coincidences fall within a few ticks of each other.
+    const r = rig({ coincidencePerMin: 600_000, singlesPerMin: [7e5, 7e5, 0, 0] });
+    await cmd(r, "CE");
+    r.advance(2_000);
+    const words = r.board
+      .drainLines()
+      .filter(isEvent)
+      .map((l) => ({ w: parseInt(l.slice(0, 8), 16), start: isTriggerStart(l) }));
+    let last = -1;
+    let starts = 0;
+    for (const { w, start } of words) {
+      if (start) {
+        starts += 1;
+        expect(w).toBeGreaterThan(last);
+      }
+      last = Math.max(last, w);
+    }
+    expect(starts).toBeGreaterThan(10_000);
+  });
+
   it("event lines follow the 16-word grammar and group into 2-5 line triggers", async () => {
     const r = rig();
     await cmd(r, "CE");

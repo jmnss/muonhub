@@ -160,10 +160,11 @@ export class SourceSupervisor {
     let gotData = false;
     let silentStage = 0;
     let yieldCounter = 0;
+    // Settles the read in progress when the port stays silent. One promise per read: racing each
+    // read against a single long-lived promise added a reaction to it per chunk, and so kept every
+    // chunk of the connection in memory (about 1.4 GB a day at the QuarkNet board's rate).
     let abandon: ((v: "silence") => void) | null = null;
-    const abandoned = new Promise<"silence">((resolve) => {
-      abandon = resolve;
-    });
+    let abandoned = false;
     const timers: { t: NodeJS.Timeout | null } = { t: null };
     const arm = (): void => {
       if (timers.t !== null) clearTimeout(timers.t);
@@ -174,6 +175,7 @@ export class SourceSupervisor {
           this.safely(() => this.handlers.onSilent(this.options.silenceMs));
           arm();
         } else {
+          abandoned = true;
           abandon?.("silence");
         }
       }, this.options.silenceMs);
@@ -183,7 +185,13 @@ export class SourceSupervisor {
     try {
       for (;;) {
         const next = iterator.next();
-        const result = await Promise.race([next, abandoned]);
+        const result = abandoned
+          ? ("silence" as const)
+          : await new Promise<IteratorResult<AgentChunk> | "silence">((resolve, reject) => {
+              abandon = resolve;
+              next.then(resolve, reject);
+            });
+        abandon = null;
         if (result === "silence") {
           void next.catch(() => undefined);
           return {

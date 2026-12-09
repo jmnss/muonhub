@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startedRig, type Rig } from "../../testing/qn-rig.js";
-import { runRecord } from "./record.js";
+import { runRecord, stopSignalHandler } from "./record.js";
 
 let rig: Rig;
 let out: string[];
@@ -57,7 +57,7 @@ describe("runRecord", () => {
   }, 60_000);
 
   it("says every minute that nothing is being recorded while the board is not running", async () => {
-    let phase = "error";
+    const phase = "error";
     const real = rig.agent.status();
     const agent = {
       status: () => ({ ...real, phase, connection: "disconnected", lastError: null }),
@@ -67,7 +67,30 @@ describe("runRecord", () => {
     const done = runRecord(agent, io, { onStopSignal, now: rig.now });
     await rig.run(130_000, 1000);
     expect(err.filter((l) => /NOT RECORDING/.test(l))).toHaveLength(2);
-    phase = "running";
+    interrupt?.();
+    // It ended without recording anything: a script running it must not go on as if it had.
+    expect(await rig.drive(done, 5000, 50)).toBe(3);
+  }, 60_000);
+
+  it("says it while the board runs but no minute can be recorded, and how long", async () => {
+    const real = rig.agent.status();
+    let conditions = [
+      { code: "quarknet-no-coincidences", message: "no coincidence for 75 s", since: rig.now() },
+    ];
+    const agent = {
+      status: () => ({ ...real, phase: "running", connection: "connected", conditions }),
+      onEvent: () => () => undefined,
+      stop: () => Promise.resolve(),
+    } as unknown as Parameters<typeof runRecord>[0];
+    const done = runRecord(agent, io, { onStopSignal, now: rig.now });
+    await rig.run(130_000, 1000);
+    const said = err.filter((l) => /NOT RECORDING/.test(l));
+    expect(said).toHaveLength(2);
+    expect(said[1]).toMatch(/no coincidence for 75 s.*for 2 min/);
+    conditions = [{ code: "disk-low", message: "disk low: 900 MB free", since: rig.now() }];
+    await rig.run(61_000, 1000);
+    expect(err.at(-1)).toMatch(/^WARNING: disk low: 900 MB free/);
+    conditions = [];
     interrupt?.();
     await rig.drive(done, 5000, 50);
   }, 60_000);
@@ -98,5 +121,21 @@ describe("runRecord", () => {
     expect(err.join("\n")).toMatch(/no coincidences/);
     interrupt?.();
     await rig.drive(done, 5000, 50);
+  });
+});
+
+describe("stopSignalHandler", () => {
+  it("a closed terminal (two hang-ups at once) ends the session once; a second Ctrl-C forces out", () => {
+    const calls: string[] = [];
+    const h = stopSignalHandler(
+      () => calls.push("stop"),
+      (code) => calls.push(`exit ${String(code)}`),
+    );
+    h("SIGHUP");
+    h("SIGHUP");
+    h("SIGTERM");
+    expect(calls).toEqual(["stop"]);
+    h("SIGINT");
+    expect(calls).toEqual(["stop", "exit 130"]);
   });
 });

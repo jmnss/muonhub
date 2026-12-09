@@ -58,7 +58,7 @@ maintainer reviews it as a whole when presented. It does not change the M1/M2 pl
 | Spec 0093 | in progress: implemented 2026-11-23 except the consistency verdict and the validation in practice |
 | Agent: serial write path, decoder, local storage, raw export, runtime | ✅ against the virtual board and the real LEOPARD capture fixtures |
 | Calibration engine, CLI console and panel pages | ✅ board control on an owner-only socket; security review applied |
-| Console acquisition (`scripts/quarknet record`, `sessions`, `export`) | ✅ 2026-12-08 against the virtual board; not yet run on the real board |
+| Console acquisition (`scripts/quarknet record`, `sessions`, `export`) | ✅ 2026-12-08 against the virtual board, reviewed 2026-12-09 (code, silent failures, physics); not yet run on the real board |
 | Expected-rate band and consistency verdict | ⏳ waits for open items O1, O2 ([`science/THEORETICAL-FOUNDATION.md`](science/THEORETICAL-FOUNDATION.md) §7.1) |
 | Real HV calibration of Ch0 and Ch1 | 🔄 the contributor, with the built CLI |
 | Whole-branch checks and reviews, ≥ 60 min capture, 24 h validation | ⏳ |
@@ -69,7 +69,7 @@ for a geomagnetic cutoff rigidity project; the web part comes after.
 
 User guides: [`user-manual/CALIBRATING-A-QUARKNET-DETECTOR.md`](user-manual/CALIBRATING-A-QUARKNET-DETECTOR.md),
 [`user-manual/RECORDING-WITH-A-QUARKNET-DETECTOR.md`](user-manual/RECORDING-WITH-A-QUARKNET-DETECTOR.md) ·
-session record: [`audit/2026-12-08-QUARKNET-SESSION-RECORD.md`](audit/2026-12-08-QUARKNET-SESSION-RECORD.md).
+session record: [`audit/2026-12-09-QUARKNET-SESSION-RECORD.md`](audit/2026-12-09-QUARKNET-SESSION-RECORD.md).
 
 ## Quality gates
 

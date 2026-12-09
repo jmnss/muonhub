@@ -29,6 +29,7 @@ const qn: QnStatus = {
   lastMinute: null,
   lastScalers: null,
   lastError: { at: 1_900_000, code: "quarknet-start-failed", message: "no reply to <DC>" },
+  conditions: [],
   triggers: 12,
   orphanLines: 2,
   discardedMinutes: 1,

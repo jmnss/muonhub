@@ -181,7 +181,14 @@ reuses the FR1 write path.
   process at a time per state directory.
 - **DAQ fault or real decrease** *(added 2026-12-08, contributor)*: a minute is dropped only on
   evidence of a fault, never for a low count: a pause above max(5 s, 30 mean intervals). Each scaler
-  interval also stores the events received, compared with the hardware counter S4 (`daq_check`).
+  interval also stores the events received, compared with the hardware counter S4 (`daq_check`,
+  tolerance max(5, 0.2 %)), and its length by the board's clock (`board_seconds`, from the clock
+  word and 1PPS count of the two status lines), which the scaler rates use.
+- **Board time base in exports** *(added 2026-12-09, physicist review)*: `triggers.csv` carries the
+  event counter and the seconds since the session's first event by the board's 25 MHz clock; the
+  export's `sessions.json` carries the configured `site` and notes on what is not corrected (dead
+  time, the board's uncalibrated barometer and thermometer). `hours.csv` gives per UTC hour the
+  hardware counts over the board's seconds, leaving out intervals with lost events.
 - **No minutes from a calibration session** *(added 2026-12-08)*: the board sends no events after
   the `RB` of a calibration point, so the minutes it yielded were false zeros (ADR-006).
 

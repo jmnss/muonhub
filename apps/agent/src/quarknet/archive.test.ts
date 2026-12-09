@@ -65,6 +65,7 @@ beforeEach(async () => {
     source: "ST",
     resetBefore: true,
     received: 594,
+    boardSeconds: 60,
   });
   qn.insertTrigger("sci1", {
     seq: 0,
@@ -81,6 +82,31 @@ beforeEach(async () => {
         edges: [0x80, 0, 0, 0, 0, 0, 0, 0],
         pps: 1,
         gpsTime: "034547.003",
+        gpsDate: "060180",
+        gpsValid: false,
+        satellites: 0,
+        status: 0,
+        fifoFull: false,
+        ppsOutOfTolerance: false,
+        ppsDelayMs: 37,
+      },
+    ],
+    truncated: false,
+    decoderVersion: 1,
+  });
+  // 200 s later by the board's counter, which wrapped round in between.
+  qn.insertTrigger("sci1", {
+    seq: 1,
+    hostTs: T + 10 + 200_400,
+    gpsMs: null,
+    multiplicity: 2,
+    channels: [{ channel: 0, reNs: 10 }],
+    words: [
+      {
+        trigger: (1 + 200 * 25_000_000) % 2 ** 32,
+        edges: [0x80, 0, 0, 0, 0, 0, 0, 0],
+        pps: 1,
+        gpsTime: "034907.003",
         gpsDate: "060180",
         gpsValid: false,
         satellites: 0,
@@ -144,7 +170,7 @@ describe("listSessions", () => {
     expect(list[0]).toMatchObject({
       minutes: 2,
       coincidences: 1220,
-      triggers: 1,
+      triggers: 2,
       purpose: "science",
     });
     expect(list[2]).toMatchObject({ minutes: 1, endedAt: null });
@@ -182,10 +208,13 @@ describe("selectSessions", () => {
 describe("a database from before the received-events count", () => {
   it("gains the column when the agent opens it, and can be exported without it", async () => {
     writer.exec("ALTER TABLE qn_scalers DROP COLUMN received");
+    writer.exec("ALTER TABLE qn_scalers DROP COLUMN board_seconds");
     const db = await openArchive(dir);
     const sessions = selectSessions(listSessions(db), { ids: ["sci1"] });
     exportArchive(db, { sessions, outDir: join(dir, "old") });
-    expect(readFileSync(join(dir, "old", "scalers.csv"), "utf8")).toContain("595,yes,,unknown");
+    expect(readFileSync(join(dir, "old", "scalers.csv"), "utf8")).toContain(
+      "60.500,,sci1,9189,1995,0,0,595,yes,,,unknown",
+    );
     db.close();
     const again = new QuarkNetStore(writer);
     expect(again.scalerIntervals("sci1")).toHaveLength(2);
@@ -219,12 +248,13 @@ describe("exportArchive", () => {
   it("writes the minutes of science sessions, absent quantities as empty cells", async () => {
     await doExport([]);
     expect(lines("minutes.csv")).toEqual([
-      "minute_utc,session_id,coincidences,untimed,timing,pressure_mbar,temperature_c,orphans,daq_check",
+      "minute_utc,session_id,coincidences,untimed,timing,board_pressure_mbar,board_temperature_c,orphans,daq_check",
       "2026-12-08T12:00:00.000Z,sci1,600,0,full,985.5,24.6,0,unknown",
       "2026-12-08T12:01:00.000Z,sci1,620,3,partial,,,0,ok",
       "2026-12-08T12:21:00.000Z,sci2,0,0,full,,,0,unknown",
     ]);
     expect(readdirSync(join(dir, "out")).sort()).toEqual([
+      "hours.csv",
       "minutes.csv",
       "scalers.csv",
       "sessions.json",
@@ -239,9 +269,9 @@ describe("exportArchive", () => {
   it("writes the scaler intervals and says which rows are interval counts", async () => {
     await doExport(["sci1"]);
     expect(lines("scalers.csv")).toEqual([
-      "start_utc,end_utc,seconds,session_id,ch0,ch1,ch2,ch3,coincidences,interval_counts,events_received,daq_check",
-      "2026-12-08T12:00:00.000Z,2026-12-08T12:00:59.500Z,59.500,sci1,4927,2093,0,0,544,no,,unknown",
-      "2026-12-08T12:00:59.500Z,2026-12-08T12:02:00.000Z,60.500,sci1,9189,1995,0,0,595,yes,594,ok",
+      "start_utc,end_utc,seconds,board_seconds,session_id,ch0,ch1,ch2,ch3,coincidences,interval_counts,events_received,s4_minus_received,daq_check",
+      "2026-12-08T12:00:00.000Z,2026-12-08T12:00:59.500Z,59.500,,sci1,4927,2093,0,0,544,no,,,unknown",
+      "2026-12-08T12:00:59.500Z,2026-12-08T12:02:00.000Z,60.500,60,sci1,9189,1995,0,0,595,yes,594,1,ok",
     ]);
   });
 
@@ -256,11 +286,39 @@ describe("exportArchive", () => {
     expect(j.calibrations[0]?.calibration.parameters["hvCh1V"]?.value).toBe(0.9);
   });
 
+  it("writes hourly rates from the hardware counters timed by the board", async () => {
+    await doExport(["sci1"]);
+    expect(lines("hours.csv")).toEqual([
+      "hour_utc,session_id,intervals,board_seconds,coverage,coincidences,coincidences_per_min,error_per_min,ch0_per_min,ch1_per_min,ch2_per_min,ch3_per_min,lost_intervals,unchecked_intervals,untimed_intervals",
+      "2026-12-08T12:00:00.000Z,sci1,1,60,0.0167,595,595.00,24.39,9189.00,1995.00,0.00,0.00,0,0,0",
+    ]);
+  });
+
+  it("says where and how it was measured, and what is not corrected", async () => {
+    const db = await openArchive(dir);
+    const site = { name: "LEOPARD", altitudeM: 2320, axisZenithDeg: 0, separationCm: 50 };
+    exportArchive(db, {
+      sessions: selectSessions(listSessions(db), { ids: ["sci1"] }),
+      outDir: join(dir, "site"),
+      site,
+    });
+    db.close();
+    const j = JSON.parse(readFileSync(join(dir, "site", "sessions.json"), "utf8")) as {
+      site: unknown;
+      notes: Record<string, string>;
+    };
+    expect(j.site).toEqual(site);
+    expect(j.notes["deadTime"]).toMatch(/not corrected/);
+    expect(j.notes["boardPressure"]).toMatch(/not calibrated/);
+    expect(j.notes["site"]).toMatch(/when exported/);
+  });
+
   it("writes triggers and the raw board text only on request", async () => {
     await doExport(["sci1"], { triggers: true, raw: true });
     expect(lines("triggers.csv")).toEqual([
-      "session_id,seq,host_utc,gps_utc,multiplicity,ch0_re_ns,ch0_fe_ns,ch0_tot_ns,ch1_re_ns,ch1_fe_ns,ch1_tot_ns,ch2_re_ns,ch2_fe_ns,ch2_tot_ns,ch3_re_ns,ch3_fe_ns,ch3_tot_ns,truncated",
-      "sci1,0,2026-12-08T12:00:00.010Z,,2,10,60,50,12.5,,,,,,,,,no",
+      "session_id,seq,host_utc,gps_utc,board_counter,board_s,multiplicity,ch0_re_ns,ch0_fe_ns,ch0_tot_ns,ch1_re_ns,ch1_fe_ns,ch1_tot_ns,ch2_re_ns,ch2_fe_ns,ch2_tot_ns,ch3_re_ns,ch3_fe_ns,ch3_tot_ns,truncated",
+      "sci1,0,2026-12-08T12:00:00.010Z,,1,0.00000000,2,10,60,50,12.5,,,,,,,,,no",
+      "sci1,1,2026-12-08T12:03:20.410Z,,705032705,200.00000000,2,10,,,,,,,,,,,,no",
     ]);
     expect(readFileSync(join(dir, "out", "raw-sci1.txt"), "utf8")).toBe("a\r\nb\r\n");
   });

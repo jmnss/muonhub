@@ -10,6 +10,7 @@ import {
   closeSync,
   existsSync,
   mkdirSync,
+  fsyncSync,
   openSync,
   readdirSync,
   writeFileSync,
@@ -20,7 +21,11 @@ import { z } from "zod";
 import { v2 } from "@muonhub/shared";
 import { openNodeSqlite, type SqlDriver } from "../store/sqlite.js";
 import { RAW_FLAG_OUTGOING } from "../store/types.js";
+import type { QuarkNetSite } from "../config.js";
+import { ticksBetween } from "./board-interval.js";
+import { NOMINAL_CPLD_HZ } from "./clock.js";
 import { checkMinute, checkScalers } from "./daq-check.js";
+import { hourlyRates } from "./hourly.js";
 import {
   ChannelEdgeSchema,
   PlateauDataSchema,
@@ -152,7 +157,17 @@ const cell = (v: unknown): string => (v === null || v === undefined ? "" : Strin
 function writeChunks(path: string, chunks: Iterable<string>): void {
   const fd = openSync(path, "wx");
   try {
-    for (const c of chunks) writeSync(fd, c);
+    for (const c of chunks) {
+      // writeSync may write less than asked (a nearly full disk): the rest is written or it throws.
+      const bytes = Buffer.from(c, "utf8");
+      let done = 0;
+      while (done < bytes.length) {
+        const n = writeSync(fd, bytes, done, bytes.length - done);
+        if (n <= 0) throw new Error(`could not write ${path}: the disk accepted no more bytes`);
+        done += n;
+      }
+    }
+    fsyncSync(fd);
   } finally {
     closeSync(fd);
   }
@@ -174,21 +189,39 @@ function writeCsv(
   );
 }
 
+/** The board's event counter (word 1 of an event line), as stored. */
+const counterOf = (words: unknown): number | null => {
+  const first = (JSON.parse(String(words)) as { trigger?: unknown }[])[0]?.trigger;
+  return typeof first === "number" ? first : null;
+};
+
 function* triggerRows(db: SqlDriver, s: SessionSummary): Generator<string[]> {
+  // The board's clock: seconds since the session's first event, from the event counter.
+  let prev: { word: number; host: number } | null = null;
+  let ticks = 0;
   for (let after = -1; ;) {
     const rows = db.all(
-      `SELECT seq, host_ts, gps_ms, multiplicity, channels, truncated FROM qn_triggers
+      `SELECT seq, host_ts, gps_ms, multiplicity, channels, words, truncated FROM qn_triggers
        WHERE session_id = ? AND seq > ? ORDER BY seq LIMIT ?`,
       [s.id, after, PAGE],
     );
     if (rows.length === 0) return;
     for (const r of rows) {
       const edges = z.array(ChannelEdgeSchema).parse(JSON.parse(String(r["channels"])));
+      const word = counterOf(r["words"]);
+      const host = Number(r["host_ts"]);
+      if (word !== null) {
+        if (prev !== null)
+          ticks += ticksBetween(prev.word, word, host - prev.host, NOMINAL_CPLD_HZ);
+        prev = { word, host };
+      }
       yield [
         s.id,
         cell(r["seq"]),
         iso(r["host_ts"]),
         r["gps_ms"] === null ? "" : iso(r["gps_ms"]),
+        cell(word),
+        word === null ? "" : (ticks / NOMINAL_CPLD_HZ).toFixed(8),
         cell(r["multiplicity"]),
         ...[0, 1, 2, 3].flatMap((ch) => {
           const e = edges.find((x) => x.channel === ch);
@@ -212,7 +245,33 @@ export interface ExportOptions {
   outDir: string;
   triggers?: boolean;
   raw?: boolean;
+  /** The `site` of the configuration, as it is when exporting. */
+  site?: QuarkNetSite | undefined;
 }
+
+/** What an analysis must know about the columns: written into sessions.json. */
+const EXPORT_NOTES = {
+  minutes:
+    "coincidences per UTC minute; timing 'full' is GPS time, 'partial' the computer's clock. " +
+    "Uncertainty sqrt(N). Minutes are left out, never stored as zero.",
+  deadTime:
+    "not corrected: the CRMD 6000 dead time is not documented. At 15 events/s a dead time of " +
+    "10 us or less changes the rate by 0.015 % or less.",
+  boardPressure:
+    "board_pressure_mbar is the board's own sensor, not calibrated (about 985 mbar at LEOPARD, " +
+    "where 750-770 hPa is expected). Use an independent barometer for corrections.",
+  boardTemperature: "board_temperature_c is the temperature of the board, not of the air.",
+  scalerSeconds:
+    "seconds: between the status reports by the computer's clock; board_seconds: by the board's " +
+    "clock, exact to the second, when known. Rates from board_seconds.",
+  boardClock:
+    "board_s (triggers.csv): seconds since the session's first event by the board's 25 MHz " +
+    "counter at its nominal frequency; free of the computer's clock.",
+  hours:
+    "hours.csv: per UTC hour, the board's hardware counters over the board's own seconds, from the " +
+    "status intervals centred in that hour; intervals with lost events or of unknown length left out.",
+  site: "as configured when exported, not stored with each session.",
+};
 
 /** Writes the files and returns their names. */
 export function exportArchive(db: SqlDriver, o: ExportOptions): string[] {
@@ -231,7 +290,7 @@ export function exportArchive(db: SqlDriver, o: ExportOptions): string[] {
     db.all("SELECT * FROM qn_scalers WHERE session_id = ? ORDER BY start_ms", [id]);
   writeCsv(
     file("minutes.csv"),
-    "minute_utc,session_id,coincidences,untimed,timing,pressure_mbar,temperature_c,orphans,daq_check",
+    "minute_utc,session_id,coincidences,untimed,timing,board_pressure_mbar,board_temperature_c,orphans,daq_check",
     o.sessions.filter((s) => s.purpose === "science"),
     (s) => {
       const intervals = scalers(s.id).map((r) => ({
@@ -264,24 +323,61 @@ export function exportArchive(db: SqlDriver, o: ExportOptions): string[] {
   );
   writeCsv(
     file("scalers.csv"),
-    "start_utc,end_utc,seconds,session_id,ch0,ch1,ch2,ch3,coincidences,interval_counts,events_received,daq_check",
+    "start_utc,end_utc,seconds,board_seconds,session_id,ch0,ch1,ch2,ch3,coincidences,interval_counts,events_received,s4_minus_received,daq_check",
     o.sessions,
     (s) =>
       scalers(s.id).map((r) => [
         iso(r["start_ms"]),
         iso(r["end_ms"]),
         ((Number(r["end_ms"]) - Number(r["start_ms"])) / 1000).toFixed(3),
+        cell(r["board_seconds"]),
         s.id,
         ...["s0", "s1", "s2", "s3", "s4"].map((k) => cell(r[k])),
         r["reset_before"] === 1 ? "yes" : "no",
         cell(receivedOf(r)),
+        cell(receivedOf(r) === null ? null : Number(r["s4"]) - (receivedOf(r) ?? 0)),
         checkScalers(Number(r["s4"]), receivedOf(r)),
+      ]),
+  );
+  const fixed = (v: number | null, digits: number): string => (v === null ? "" : v.toFixed(digits));
+  writeCsv(
+    file("hours.csv"),
+    "hour_utc,session_id,intervals,board_seconds,coverage,coincidences,coincidences_per_min," +
+      "error_per_min,ch0_per_min,ch1_per_min,ch2_per_min,ch3_per_min,lost_intervals," +
+      "unchecked_intervals,untimed_intervals",
+    o.sessions.filter((s) => s.purpose === "science"),
+    (s) =>
+      hourlyRates(
+        scalers(s.id).map((r) => ({
+          startMs: Number(r["start_ms"]),
+          endMs: Number(r["end_ms"]),
+          s: ["s0", "s1", "s2", "s3", "s4"].map((k) => Number(r[k])),
+          resetBefore: r["reset_before"] === 1,
+          received: receivedOf(r) ?? undefined,
+          boardSeconds:
+            r["board_seconds"] === null || r["board_seconds"] === undefined
+              ? undefined
+              : Number(r["board_seconds"]),
+        })),
+      ).map((h) => [
+        iso(h.hourMs),
+        s.id,
+        String(h.intervals),
+        String(h.seconds),
+        h.coverage.toFixed(4),
+        String(h.coincidences),
+        fixed(h.perMin, 2),
+        fixed(h.errPerMin, 2),
+        ...h.singlesPerMin.map((v) => fixed(v, 2)),
+        String(h.lostIntervals),
+        String(h.uncheckedIntervals),
+        String(h.untimedIntervals),
       ]),
   );
   if (o.triggers === true) {
     writeCsv(
       file("triggers.csv"),
-      "session_id,seq,host_utc,gps_utc,multiplicity," +
+      "session_id,seq,host_utc,gps_utc,board_counter,board_s,multiplicity," +
         [0, 1, 2, 3]
           .flatMap((c) => ["re", "fe", "tot"].map((k) => `ch${String(c)}_${k}_ns`))
           .join(",") +
@@ -301,7 +397,17 @@ export function exportArchive(db: SqlDriver, o: ExportOptions): string[] {
     }));
   writeFileSync(
     file("sessions.json"),
-    JSON.stringify({ exportedAt: Date.now(), sessions: o.sessions, calibrations }, null, 2) + "\n",
+    JSON.stringify(
+      {
+        exportedAt: Date.now(),
+        site: o.site ?? null,
+        notes: EXPORT_NOTES,
+        sessions: o.sessions,
+        calibrations,
+      },
+      null,
+      2,
+    ) + "\n",
     { flag: "wx" },
   );
   return files;

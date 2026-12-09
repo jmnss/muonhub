@@ -91,6 +91,8 @@ export const ScalerIntervalSchema = z.object({
    * Absent when the interval is a running total, or was stored before this was counted.
    */
   received: Ms.optional(),
+  /** Length by the board's own clock (whole seconds, see board-interval.ts); absent when unknown. */
+  boardSeconds: z.number().positive().optional(),
 });
 export type ScalerInterval = z.infer<typeof ScalerIntervalSchema>;
 
@@ -133,7 +135,7 @@ CREATE TABLE IF NOT EXISTS qn_scalers (
   s0 INTEGER NOT NULL, s1 INTEGER NOT NULL, s2 INTEGER NOT NULL, s3 INTEGER NOT NULL,
   s4 INTEGER NOT NULL,
   source TEXT NOT NULL CHECK (source IN ('ST','DS')), reset_before INTEGER NOT NULL,
-  received INTEGER,
+  received INTEGER, board_seconds REAL,
   PRIMARY KEY (session_id, start_ms, source)
 );
 CREATE TABLE IF NOT EXISTS qn_minutes (
@@ -156,9 +158,11 @@ const json = (v: unknown): unknown => JSON.parse(str(v));
 export class QuarkNetStore {
   constructor(private readonly db: SqlDriver) {
     db.exec(SCHEMA);
-    // A database from before 2026-12-08 has no `received` column: added, its old rows stay unknown.
-    if (!db.all("PRAGMA table_info(qn_scalers)").some((c) => c["name"] === "received")) {
-      db.exec("ALTER TABLE qn_scalers ADD COLUMN received INTEGER");
+    // Columns added on 2026-12-08 to a database made before: its old rows keep them unknown.
+    const columns = new Set(db.all("PRAGMA table_info(qn_scalers)").map((c) => c["name"]));
+    if (!columns.has("received")) db.exec("ALTER TABLE qn_scalers ADD COLUMN received INTEGER");
+    if (!columns.has("board_seconds")) {
+      db.exec("ALTER TABLE qn_scalers ADD COLUMN board_seconds REAL");
     }
   }
 
@@ -296,8 +300,17 @@ export class QuarkNetStore {
     const r = ScalerIntervalSchema.parse(input);
     this.db.run(
       `INSERT INTO qn_scalers (session_id, start_ms, end_ms, s0, s1, s2, s3, s4, source, reset_before,
-         received) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [sessionId, r.startMs, r.endMs, ...r.s, r.source, r.resetBefore ? 1 : 0, r.received ?? null],
+         received, board_seconds) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        sessionId,
+        r.startMs,
+        r.endMs,
+        ...r.s,
+        r.source,
+        r.resetBefore ? 1 : 0,
+        r.received ?? null,
+        r.boardSeconds ?? null,
+      ],
     );
   }
 
@@ -312,6 +325,7 @@ export class QuarkNetStore {
           source: r["source"],
           resetBefore: num(r["reset_before"]) === 1,
           ...(r["received"] === null ? {} : { received: num(r["received"]) }),
+          ...(r["board_seconds"] === null ? {} : { boardSeconds: num(r["board_seconds"]) }),
         }),
       );
   }

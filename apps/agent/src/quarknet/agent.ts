@@ -38,7 +38,7 @@
 import { randomUUID } from "node:crypto";
 import type { QuarkNetConfig } from "../config.js";
 import { LineFramer, type FramedLine } from "../framing/framer.js";
-import type { Reporter } from "../reporter.js";
+import type { Condition, Reporter } from "../reporter.js";
 import type { AgentLineSource, SourceFactory } from "../sources/types.js";
 import { SourceSupervisor, type SourceState } from "../sources/supervisor.js";
 import { deviceLabel, type AgentStatus } from "../status.js";
@@ -55,6 +55,7 @@ import {
   validateConsoleLine,
 } from "./commands.js";
 import { QuarkNetController, type CommandOrigin } from "./controller.js";
+import { boardIntervalSeconds, type BoardDisplay } from "./board-interval.js";
 import { checkScalers, StallDetector } from "./daq-check.js";
 import { QUARKNET_6000 } from "./device-type.js";
 import { eventGpsTimeMs } from "./gps-time.js";
@@ -157,6 +158,8 @@ export interface QnStatus {
   lastMinute: QnMinute | null;
   lastScalers: QnScalerReading | null;
   lastError: QnError | null;
+  /** Conditions raised and not yet cleared (e.g. no coincidences, disk low). */
+  conditions: Condition[];
   /** Triggers stored by this run. */
   triggers: number;
   orphanLines: number;
@@ -230,6 +233,8 @@ interface ActiveSession {
   /** Triggers received since the board last reset its counters (compared with S4 at the display). */
   received: number;
   stall: StallDetector;
+  /** The status line at which the board last reset its counters; null when the reset was not one. */
+  lastDisplay: BoardDisplay | null;
   /** Counter word of the last stored trigger: tells a late delivery from missing events. */
   lastStoredWord: number | null;
   /** Set when the session is being ended: no more derived rows. */
@@ -306,7 +311,12 @@ export class QuarkNetAgent {
   private stMode: number | null = null;
   private openHost: number | null = null;
   private lastHostTs = 0;
-  private pendingStatus: { at: number; r: Extract<QnResponse, { type: "status" }> } | null = null;
+  /** The last ST line, waiting for its DS; `received`: events counted when it came (the reset). */
+  private pendingStatus: {
+    at: number;
+    r: Extract<QnResponse, { type: "status" }>;
+    received: number;
+  } | null = null;
   private lastError: QnError | null = null;
   private lastMinute: QnMinute | null = null;
   private lastScalers: QnScalerReading | null = null;
@@ -550,6 +560,7 @@ export class QuarkNetAgent {
       lastMinute: this.lastMinute,
       lastScalers: this.lastScalers,
       lastError: this.lastError,
+      conditions: this.reporter.list(),
       triggers: this.triggers,
       orphanLines: this.assembler.orphanLines,
       discardedMinutes: this.discardedBase + (builder?.discarded ?? 0),
@@ -777,6 +788,7 @@ export class QuarkNetAgent {
     if (/^RB$/i.test(text.trim()) && ses !== null && !ses.closing) {
       ses.lastScalerAt = this.now();
       ses.received = 0;
+      ses.lastDisplay = null;
       ses.resetByRb = true;
     }
     // A command that cannot be recorded is not sent: the controller rejects it (see its onOutgoing).
@@ -1084,7 +1096,7 @@ export class QuarkNetAgent {
       decoderVersion: DECODER_VERSION,
     });
     if (s.counting) {
-      this.noteStall(s, gpsMs ?? this.tl(hostTs), first.trigger);
+      this.noteStall(s, gpsMs ?? this.tl(hostTs), gpsMs === null ? "host" : "gps", first.trigger);
       s.builder.addTrigger(gpsMs, gpsMs === null ? this.tl(hostTs) : hostTs);
     }
     this.triggers += 1;
@@ -1105,9 +1117,9 @@ export class QuarkNetAgent {
   }
 
   /** A pause no real decrease could make (see daq-check.ts): the minutes it touches are not recorded. */
-  private noteStall(s: ActiveSession, at: number, word: number): void {
+  private noteStall(s: ActiveSession, at: number, clock: "gps" | "host", word: number): void {
     const mean = s.stall.meanMs;
-    const from = s.stall.observe(at);
+    const from = s.stall.observe(at, clock);
     const prevWord = s.lastStoredWord;
     s.lastStoredWord = word;
     if (this.reporter.has("quarknet-no-coincidences"))
@@ -1163,7 +1175,7 @@ export class QuarkNetAgent {
       this.satellites = r.satellites;
       // An earlier ST that never got its DS: the counters were reset at that display anyway.
       if (this.pendingStatus !== null) this.dropPendingStatus();
-      this.pendingStatus = { at: host, r };
+      this.pendingStatus = { at: host, r, received: this.session?.received ?? 0 };
       this.emit({
         kind: "status-report",
         sessionId: this.session?.id ?? null,
@@ -1179,7 +1191,7 @@ export class QuarkNetAgent {
     } else if (r.type === "scalers" && r.cpldTime === undefined) {
       const st = this.pendingStatus;
       this.pendingStatus = null;
-      if (st !== null && host - st.at <= PAIR_WINDOW_MS) this.onScalerRow(r.s, host);
+      if (st !== null && host - st.at <= PAIR_WINDOW_MS) this.onScalerRow(r.s, host, st);
       else {
         // The counters were reset at this display (`ST 3`): the next row starts here, and an ST
         // that was left waiting too long is a missed pair as well.
@@ -1187,6 +1199,7 @@ export class QuarkNetAgent {
         if (s !== null && !s.closing) {
           s.lastScalerAt = host;
           s.received = 0;
+          s.lastDisplay = null;
         }
         this.emit({ kind: "unpaired-scalers", sessionId: s?.id ?? null, at: host });
         this.throttled("unpaired-scalers", () =>
@@ -1210,7 +1223,9 @@ export class QuarkNetAgent {
     const s = this.session;
     if (s !== null && !s.closing) {
       s.lastScalerAt = st.at;
-      s.received = 0;
+      // The board reset its counters at the ST: what came after it belongs to the next interval.
+      s.received = Math.max(0, s.received - st.received);
+      s.lastDisplay = st.r;
     }
     this.emit({ kind: "unpaired-scalers", sessionId: s?.id ?? null, at: st.at });
     this.throttled("unpaired-status", () =>
@@ -1252,13 +1267,23 @@ export class QuarkNetAgent {
     }
   }
 
-  private onScalerRow(s5: [number, number, number, number, number], host: number): void {
+  private onScalerRow(
+    s5: [number, number, number, number, number],
+    host: number,
+    st: { r: BoardDisplay; received: number },
+  ): void {
+    const display = st.r;
     const s = this.session;
     if (s === null || s.closing) return;
     // `ST 3` resets the counters after each display; the first row after a start reports the
     // counts since an earlier, unknown reset, so it is a running total (resetBefore false).
     const first = s.lastScalerAt === null;
     const resetBefore = !first && (this.stMode === 3 || s.resetByRb);
+    const boardSeconds =
+      resetBefore && !s.resetByRb && s.lastDisplay !== null
+        ? boardIntervalSeconds(s.lastDisplay, display, s.clock.hz ?? NOMINAL_CPLD_HZ)
+        : null;
+    s.lastDisplay = this.stMode === 3 ? display : null;
     s.resetByRb = false;
     const interval: ScalerInterval = {
       startMs: first ? s.stSentAt : (s.lastScalerAt as number),
@@ -1266,9 +1291,13 @@ export class QuarkNetAgent {
       s: s5,
       source: "ST",
       resetBefore,
-      ...(resetBefore && s.purpose === "science" ? { received: s.received } : {}),
+      // Events up to the ST, when the board latched and reset its counters.
+      ...(resetBefore && s.purpose === "science"
+        ? { received: Math.min(st.received, s.received) }
+        : {}),
+      ...(boardSeconds === null ? {} : { boardSeconds }),
     };
-    s.received = 0;
+    s.received = Math.max(0, s.received - st.received);
     s.lastScalerAt = host;
     if (interval.endMs <= interval.startMs) {
       this.reporter.report(
@@ -1288,7 +1317,8 @@ export class QuarkNetAgent {
         { startMs: interval.startMs, endMs: interval.endMs },
       );
     }
-    const minutes = (interval.endMs - interval.startMs) / 60_000;
+    // The board's clock when it is known: exact whole seconds, no host-clock jitter.
+    const minutes = (boardSeconds ?? (interval.endMs - interval.startMs) / 1000) / 60;
     const reading: QnScalerReading = {
       sessionId: s.id,
       interval,
@@ -1437,6 +1467,7 @@ export class QuarkNetAgent {
         lastTrigger: null,
         lastPps: null,
         received: 0,
+        lastDisplay: null,
         stall: new StallDetector(),
         lastStoredWord: null,
         closing: false,
@@ -1650,6 +1681,10 @@ export class QuarkNetAgent {
       if (lostAfter !== undefined && lostAfter > 0 && at > lostAfter)
         s.builder.gap(this.tl(lostAfter), this.tl(at));
       // Never past the last line the board sent: what a silent board did not say is not zero.
+      // The alarm belongs to this session: what comes next (calibration, idle) has its own state.
+      if (this.reporter.has("quarknet-no-coincidences")) {
+        this.reporter.clear("quarknet-no-coincidences");
+      }
       const heardUntil = this.tl(Math.min(at, Math.max(this.lastHostTs, s.countingSince)));
       const confirmed = s.stall.confirmedUntil ?? heardUntil;
       const stalled = heardUntil - confirmed > (s.stall.limitMs ?? Number.POSITIVE_INFINITY);
@@ -1718,7 +1753,9 @@ export class QuarkNetAgent {
       );
       this.noteLate();
       const limit = s.stall.limitMs;
-      const quietMs = confirmed === null ? 0 : this.tl(this.now()) - confirmed;
+      // Measured to the last line heard, not to the clock: lines still queued in a busy computer
+      // are not a silence, and a board that says nothing at all is the connection's silence.
+      const quietMs = confirmed === null ? 0 : this.tl(this.lastHostTs) - confirmed;
       if (limit !== null && quietMs > limit && !this.reporter.has("quarknet-no-coincidences")) {
         this.reporter.raise(
           "quarknet-no-coincidences",

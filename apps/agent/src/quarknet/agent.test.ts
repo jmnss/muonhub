@@ -806,6 +806,33 @@ describe("silent failures: minutes never close on host time alone (finding 2)", 
   }, 120_000);
 });
 
+describe("scaler intervals timed by the board's clock", () => {
+  it("every periodic interval carries its length by the board, and its rates use it", async () => {
+    const r = await makeRig();
+    const readings: { seconds: number | undefined; rate: number | undefined; s4: number }[] = [];
+    r.agent.onScalers((e) =>
+      readings.push({
+        seconds: e.interval.boardSeconds,
+        rate: e.ratesPerMin?.[4],
+        s4: e.interval.s[4],
+      }),
+    );
+    await r.agent.start();
+    await r.until(running(r));
+    await r.run(5 * MIN, 500);
+    const id = r.agent.status().session?.id ?? "";
+    const periodic = r.qn.scalerIntervals(id).filter((i) => i.resetBefore);
+    expect(periodic.length).toBeGreaterThanOrEqual(3);
+    for (const i of periodic) expect(i.boardSeconds).toBe(60);
+    const first = r.qn.scalerIntervals(id)[0];
+    expect(first?.boardSeconds).toBeUndefined();
+    const timed = readings.filter((x) => x.seconds === 60);
+    expect(timed.length).toBeGreaterThanOrEqual(3);
+    for (const x of timed) expect(x.rate).toBeCloseTo(x.s4, 9);
+    await r.stop();
+  }, 120_000);
+});
+
 describe("a DAQ fault is told from a real drop of the rate", () => {
   const between = (r: Rig, from: number, to: number) =>
     r.qn.minutes("qn-test", 0, MAXTS).filter((m) => m.ts + MIN > from && m.ts < to);
@@ -828,6 +855,9 @@ describe("a DAQ fault is told from a real drop of the rate", () => {
     const log = r.local.recentEvents(500).map((e) => e.code);
     expect(log).toContain("quarknet-daq-stall");
     expect(log).toContain("quarknet-events-lost");
+    // The board said nothing at all: that is the connection's silence, not "no coincidences" (which
+    // a slow computer would also raise, while every line is still on its way).
+    expect(log).not.toContain("quarknet-no-coincidences");
     const id = r.agent.status().session?.id ?? "";
     const checked = r.qn.scalerIntervals(id).filter((i) => i.resetBefore);
     const lost = checked.filter((i) => Math.abs(i.s[4] - (i.received ?? NaN)) > 50);
@@ -854,6 +884,48 @@ describe("a DAQ fault is told from a real drop of the rate", () => {
     const log = r.local.recentEvents(500).map((e) => e.code);
     expect(log).not.toContain("quarknet-daq-stall");
     expect(log).not.toContain("quarknet-events-lost");
+    await r.stop();
+  }, 120_000);
+
+  it("the session that had no coincidences ends, and so does the alarm", async () => {
+    const r = await makeRig();
+    await r.agent.start();
+    await r.until(running(r));
+    await r.run(150_000, 200);
+    r.filter.fn = (l) => !/^[0-9A-F]{8} /.test(l);
+    await r.run(130_000, 200);
+    expect(r.reporter.has("quarknet-no-coincidences")).toBe(true);
+    const config = r.agent.status().session?.config;
+    if (config === undefined) throw new Error("no session");
+    const first = r.agent.status().session?.id;
+    const done = r.agent.reconfigure(config, "calibration");
+    await r.until(() => r.agent.status().session?.id !== first && running(r)(), 60_000);
+    await done;
+    expect(r.agent.status().session?.purpose).toBe("calibration");
+    expect(r.reporter.has("quarknet-no-coincidences")).toBe(false);
+    await r.stop();
+  }, 120_000);
+
+  it("a DS line lost on the wire does not make the next interval look like lost events", async () => {
+    const r = await makeRig();
+    await r.agent.start();
+    await r.until(running(r));
+    await r.run(150_000, 200);
+    let dropped = 0;
+    r.filter.fn = (l) => {
+      if (dropped === 0 && /^DS [0-9A-F]{8} /.test(l)) {
+        dropped += 1;
+        return false;
+      }
+      return true;
+    };
+    await r.run(200_000, 200);
+    expect(dropped).toBe(1);
+    expect(r.local.recentEvents(500).map((e) => e.code)).not.toContain("quarknet-events-lost");
+    const id = r.agent.status().session?.id ?? "";
+    const checked = r.qn.scalerIntervals(id).filter((i) => i.received !== undefined);
+    expect(checked.length).toBeGreaterThanOrEqual(3);
+    for (const i of checked) expect(Math.abs(i.s[4] - (i.received ?? NaN))).toBeLessThanOrEqual(3);
     await r.stop();
   }, 120_000);
 

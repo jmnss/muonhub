@@ -315,8 +315,18 @@ export function createVirtualQuarkNet(o: VirtualQuarkNetOptions): VirtualQuarkNe
       model,
     );
 
-  function emitTrigger(sim: number, mask: number): void {
+  /** Last counter tick of the previous trigger's lines (not reduced). */
+  let lastEventTick = -1;
+
+  /**
+   * Emits one trigger; false when it falls inside the previous one, which a real board merges into
+   * that trigger (its gate is still open), so it is neither a new trigger nor counted again.
+   */
+  function emitTrigger(sim: number, mask: number): boolean {
     const at = ticksAt(sim);
+    // Decided after the lines are drawn, so a merged trigger uses the same random numbers as before
+    // and every other trigger of a seeded run stays as it was.
+    const merged = at <= lastEventTick;
     const pps = ticksAt(Math.floor(sim - upStart) + upStart) % TWO32;
     const stamp = stampAt(sim);
     const tmc = (): number => Math.min(31, Math.floor(evRng.uniform() * 32));
@@ -345,6 +355,8 @@ export function createVirtualQuarkNet(o: VirtualQuarkNetOptions): VirtualQuarkNe
       fes = [merged];
     }
     const lines = [first, ...[...res, ...fes].sort((a, b) => a.tick - b.tick)];
+    if (merged) return false;
+    lastEventTick = at + Math.max(...lines.map((l) => l.tick));
     for (const l of lines) {
       const edges = Array.from({ length: 8 }, (_, k) => l.slots.get(k) ?? 0);
       emit(
@@ -361,6 +373,7 @@ export function createVirtualQuarkNet(o: VirtualQuarkNetOptions): VirtualQuarkNe
         sim,
       );
     }
+    return true;
   }
 
   function segment(from: number, to: number): void {
@@ -390,8 +403,7 @@ export function createVirtualQuarkNet(o: VirtualQuarkNetOptions): VirtualQuarkNe
           break;
         }
       }
-      scalers[4] = ((scalers[4] ?? 0) + 1) % TWO32;
-      emitTrigger(at, mask);
+      if (emitTrigger(at, mask)) scalers[4] = ((scalers[4] ?? 0) + 1) % TWO32;
     }
   }
 
@@ -563,6 +575,7 @@ export function createVirtualQuarkNet(o: VirtualQuarkNetOptions): VirtualQuarkNe
     sync();
     upStart = simNow;
     startTicks = pcRng.nextUint32();
+    lastEventTick = -1;
     run = false;
     c = [...POWER_UP.c];
     t = [...POWER_UP.t];

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createStatfsProbe, wslHostDrive } from "./disk.js";
+import { createStatfsProbe, wslHostDrive, drivesToWatch } from "./disk.js";
 
 describe("wslHostDrive", () => {
   it("is the Windows drive that holds the WSL virtual disk, only on WSL", () => {
@@ -19,5 +19,14 @@ describe("createStatfsProbe", () => {
     const p = createStatfsProbe(d, ["/host"], (x) => Promise.resolve(free[x] as number));
     expect(await p.freeBytes()).toBe(22);
     rmSync(d, { recursive: true });
+  });
+});
+
+describe("drivesToWatch", () => {
+  it("the configured drives replace the guessed one (a WSL distribution moved to D:)", () => {
+    expect(drivesToWatch(undefined, "/mnt/c")).toEqual(["/mnt/c"]);
+    expect(drivesToWatch(["/mnt/d"], "/mnt/c")).toEqual(["/mnt/d"]);
+    expect(drivesToWatch([], "/mnt/c")).toEqual([]);
+    expect(drivesToWatch(undefined, null)).toEqual([]);
   });
 });
