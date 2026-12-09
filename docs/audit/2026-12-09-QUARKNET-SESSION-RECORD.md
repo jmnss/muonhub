@@ -33,6 +33,9 @@ Continues [`2026-12-08-QUARKNET-SESSION-RECORD.md`](2026-12-08-QUARKNET-SESSION-
 - **A busy computer raised "no coincidences" falsely**: lines still queued were taken for silence.
   The quiet time is now measured to the last line heard. **[verified by running]** (virtual board,
   computer at a load of about 12 on 8 cores)
+- **Board clock against the computer's** on the 1717 stored events of session `f5a4cddf`
+  (2026-11-23): over 175 s the computer's receive times wander between 0.55 s behind and 0.36 s
+  ahead of the board's 25 MHz counter (`board_s` in the export). **[verified]** (stored data)
 - The 2026-12-08 note that the WSL monotonic clock ran 1.5 % fast is far beyond normal clock
   slewing: **to be re-measured** against the board's 25 MHz counter.
 
