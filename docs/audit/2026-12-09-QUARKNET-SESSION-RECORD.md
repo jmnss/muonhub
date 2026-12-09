@@ -51,8 +51,27 @@ Continues [`2026-12-08-QUARKNET-SESSION-RECORD.md`](2026-12-08-QUARKNET-SESSION-
   board's over the 175 s (a linear fit through ±0.23 s jitter; too short to call a drift).
   **[verified]** (stored data) Board-timed minutes are therefore not worth the change before the
   24-hour run shows otherwise. *Adjutant's call.*
+- **A killed recording and a restart** (virtual board, built CLI, 2026-12-09): a second `record`
+  on the same store is refused while the first runs; after `kill -9` the next `record` closes the
+  open session ("agent restarted: the previous run did not close this session") and starts a new
+  one, with no duplicate minute. The minute that ended 6 s before the kill had not been stored yet
+  (minutes are decided every 5 s, 2 s after their end, once a later coincidence arrives); its
+  triggers and raw lines were. **[verified by running]**
+- **Memory after the fix:** a 110-minute `record` against the virtual board (47 events/s, the
+  built CLI) went from 99 MB to 116 MB in 100 min and 127 MB at 105 min, in steps rather than a
+  steady climb; before the fix it grew about 90 MB every 10 min. CPU 7 to 10 % of one core; the
+  store grew 4.5 MB a minute. **[verified by running]** (the 5-hour run started overnight was lost
+  when the computer shut down; whether memory levels off over a day is for the 24-hour run.)
+- **Exports agree with themselves** (that run, 109 minutes): no gap or duplicate in
+  `minutes.csv`; `s4_minus_received` 0 in all 108 counted intervals; `hours.csv` recomputed from
+  `scalers.csv` exactly; the rate from minutes (2859.4 per minute) and from the board's counters
+  (2859.0) differ by 0.01 %. **[verified by running]** (virtual board)
 - The 2026-12-08 note that the WSL monotonic clock ran 1.5 % fast is far beyond normal clock
-  slewing: **to be re-measured** against the board's 25 MHz counter.
+  slewing. **Re-measured** on the same computer for one hour (2026-12-09, 16:46 to 17:46 UTC): the
+  monotonic and wall clocks ran within 0.045 % of the raw monotonic clock over the first 5 min and
+  within 0.002 % over the hour (end: -0.001 %). **[verified by running]** The 1.5 % was not
+  reproduced; it may have followed a resume of Windows from sleep. The board's 25 MHz counter
+  remains the reference for interval lengths.
 
 ## Open items
 
@@ -65,3 +84,10 @@ Continues [`2026-12-08-QUARKNET-SESSION-RECORD.md`](2026-12-08-QUARKNET-SESSION-
   every event (as `board_s` does in exports). On the stored data it would move 0.35 % of events
   (above): revisit only if the 24-hour run shows a larger effect.
 - HV calibration of both channels, and the pressure reference, as on 2026-12-08.
+- At the end of that run the end-of-session queries timed out (`no reply to "DG" within 3000 ms`),
+  which a 4-minute run did not show. Only the closing status is affected; to look into.
+- **Proposal (needs the contributor's yes and an FR3 amendment):** a `quarknet check` command that
+  runs on a stored run the checks done by hand on 2026-12-09: gaps and duplicates of minutes, the
+  distribution of `s4_minus_received`, hours recomputed from the board's counters, and the rate
+  from minutes against the rate from the counters. It would answer the first-run question above
+  directly and give the 60-minute and 24-hour validation runs a pass or fail.
